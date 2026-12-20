@@ -52,7 +52,7 @@ This repository provides a Windows desktop reference implementation demonstratin
 
 ## Acknowledgments
 
-* **Gemini (Google AI):** Huge thanks to my AI co-pilot for the late-night register dives, wire protocol brainstorming, and sanity-checking every byte from the MCU up to the C# test bench.
+Huge thanks to my AI assistants **Google Gemini** and **Microsoft Copilot** for the late-night register dives, wire protocol brainstorming, and sanity-checking every byte from the MCU up to the C# test bench.
 
 ---
 
