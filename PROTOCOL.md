@@ -96,3 +96,110 @@ Supported curves for standalone ZKP commands: `secp256k1`, `secp256r1`, `ristret
 | **`zkp_commit`** | `zkp_commit~<curve>~<v_hex64>\|<r_hex64>#` | Outputs compressed Pedersen commitment point `C = v·G + r·H`. Reply: `zkp_commit~<curve>~<64_or_66_hex_C>#`. |
 | **`zkp_prove`** | `zkp_prove~<curve>~<v_hex64>\|<r_hex64>\|<msg_hex>[\|<kv_hex64>\|<kr_hex64>]#` | Generates 96-byte (`192` hex) Schnorr opening proof `(R \|\| s_v \|\| s_r)` for `C`. Reply: `zkp_prove~<curve>~<192_hex_proof>#`. |
 | **`zkp_spend`** | `zkp_spend~<coin>~<to_addr>\|<amt>\|<v_hex64>\|<r_hex64>[\|<kv_hex64>\|<kr_hex64>]#` | Signs ZKP spend bound to `SHA256("<COIN>\|<to_addr>\|<amt>")`. Reply: `zkp_spend~<coin>~<192_hex_proof>#`. |
+
+---
+
+## 5. Wire Protocol Sample Transcripts (`TX` / `RX`)
+
+### 5.1 Device Handshake & Identity
+```text
+TX >> PING#
+RX << PONG~FIRM_APP~READY#
+
+TX >> HUID#
+RX << HUID~CA0FFF8419F3D8EF1A8B3383#
+```
+
+### 5.2 Public Key & Session Lock Derivation
+```text
+# EVM (Ethereum Mainnet, Account #0)
+TX >> pubkey~secp256k1|eth|base58|mainnet|0#
+RX << pubkey~secp256k1|eth|base58|mainnet|0~03d7faf384dd9b0a5a097b8094d371ff1fab8e8286c9c010015f2ecf7cb439dda8#
+
+# UTXO (Bitcoin Native SegWit Mainnet, Account #0)
+TX >> pubkey~secp256k1|btc|segwit|mainnet|0#
+RX << pubkey~secp256k1|btc|segwit|mainnet|0~0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798#
+
+# GPP (TallyCoin Mainnet, Account #0)
+TX >> pubkey~secp256r1|tlc|base58|mainnet|0#
+RX << pubkey~secp256r1|tlc|base58|mainnet|0~034f8b2c19e03a7d65128490ab3c5e71f28904d6b1a3c7e59201486b3d5f7a9c0e#
+
+# Solana & SPL Token (Devnet, Account #0)
+TX >> pubkey~ed25519|sol|base58|testnet|0#
+RX << pubkey~ed25519|sol|base58|testnet|0~f7bfe84715fe1138f8c4e4dbc3e88dd49f36997210c5ffd622536ff8f13683bf#
+
+TX >> pubkey~ed25519|sol|base58|testnet|0|usdc#
+RX << pubkey~ed25519|sol|base58|testnet|0|usdc~f7bfe84715fe1138f8c4e4dbc3e88dd49f36997210c5ffd622536ff8f13683bf#
+
+# Modular NN ZK-Lock (AZM Testnet, Account #0, Genesis Session #0 & Next Change Session #1)
+TX >> publock~nnmod251|azm|zklock168|testnet|0~0#
+RX << publock~nnmod251|azm|zklock168|testnet|0~0|a05cf787e36b3d9dc7d659e60098a340d1ab15f9bd17e2407ffb8b26e5b47397#
+
+TX >> publock~nnmod251|azm|zklock168|testnet|0~1#
+RX << publock~nnmod251|azm|zklock168|testnet|0~1|61949df4264f8849afcd6720eb9922b3fcdd67c9ceecdbe1de888a5aaa7f6bbe#
+```
+
+### 5.3 Transaction & Message Signing (With OLED `[ACP]` Approval)
+```text
+# General Raw Message Sign (secp256k1, RFC 6979 Deterministic ECDSA)
+TX >> sign~secp256k1|general|base58|mainnet|0~Hello TallySafe!#
+RX << sign~secp256k1|general|base58|mainnet|0~waiting#
+RX << sign~secp256k1|general|base58|mainnet|0~iupbt0Gnl1oTOD31zTMKYFlbUNucjxldHl1qAxqooOqha/NB8NkrhZB2RAkqDZzfzsRNqwfPixDj28SgBhX5lA==#
+
+# EVM EIP-1559 Transfer (Sepolia Chain ID 11155111 = 0xaa36a7)
+TX >> sign~secp256k1|eth|base58|testnet|0~aa36a7|0|ca4cba00112233445566778899aabbccddee8d747|38d7ea4c68000|b2d05e00|3b9aca00|5208#
+RX << sign~secp256k1|eth|base58|testnet|0~waiting#
+RX << sign~secp256k1|eth|base58|testnet|0~<88_char_Base64_64B_ECDSA_sig>#
+
+# UTXO Native SegWit Transfer (Bitcoin Testnet4, 1 Input)
+TX >> sign~secp256k1|btc|segwit|testnet|0~7447c3814882c965c506ad401e47b62b0428ff48b97777faecc2365d6c0eb31e:0:50000|tb1qa4lf8x9e6f00112233445566778899aabbcc:15000|350#
+RX << sign~secp256k1|btc|segwit|testnet|0~waiting#
+RX << sign~secp256k1|btc|segwit|testnet|0~<88_char_Base64_64B_ECDSA_sig>#
+
+# Solana Devnet Transfer (0.05 SOL = 50000000 lamports)
+TX >> sign~ed25519|sol|base58|testnet|0~t|7447c3814882c965c506ad401e47b62b0428ff48b97777faecc2365d6c0eb31e|50000000|5000|4f8b2c19e03a7d65128490ab3c5e71f28904d6b1a3c7e59201486b3d5f7a9c0e#
+RX << sign~ed25519|sol|base58|testnet|0~waiting#
+RX << sign~ed25519|sol|base58|testnet|0~<88_char_Base64_64B_Ed25519_sig>#
+
+# AZM ZK-Lock Spend (nnmod251, Session #0)
+TX >> sign~nnmod251|azm|zklock168|testnet|0~azm1qrecipientaddr|25.5|0#
+RX << sign~nnmod251|azm|zklock168|testnet|0~waiting#
+RX << sign~nnmod251|azm|zklock168|testnet|0~Gkhf+oy2cgY2qqtou3lP2tdfIpwbR4TWbMGSBd0CZ2k=#
+```
+
+### 5.4 Stateless Signature Verification (`verify~`)
+```text
+# Valid Signature Check (Works Locked or Unlocked)
+TX >> verify~secp256k1~03d7faf384dd9b0a5a097b8094d371ff1fab8e8286c9c010015f2ecf7cb439dda8|iupbt0Gnl1oTOD31zTMKYFlbUNucjxldHl1qAxqooOqha/NB8NkrhZB2RAkqDZzfzsRNqwfPixDj28SgBhX5lA==|Hello TallySafe!#
+RX << verify~secp256k1~valid#
+
+# Tampered Message Check ('!' -> '?')
+TX >> verify~secp256k1~03d7faf384dd9b0a5a097b8094d371ff1fab8e8286c9c010015f2ecf7cb439dda8|iupbt0Gnl1oTOD31zTMKYFlbUNucjxldHl1qAxqooOqha/NB8NkrhZB2RAkqDZzfzsRNqwfPixDj28SgBhX5lA==|Hello TallySafe?#
+RX << verify~secp256k1~invalid#
+```
+
+### 5.5 BIOS Firmware Upgrade Flow
+```text
+TX >> BIOS#
+RX << BIOS~OK~08000000#
+
+TX >> PING#
+RX << PONG~BIOS_APP~08004000#
+
+TX >> CHECKSUM~62716~<64_hex_firmware_sha256>#
+RX << CHECKSUM~OK#
+
+TX >> ERASE~08004000~62#
+RX << ERASE~waiting#
+RX << ERASE~OK~08004000#
+
+TX >> WRITE~08004000~<512_hex_bytes>#
+RX << WRITE~OK~08004000#
+
+TX >> FINAL#
+RX << FINAL~waiting#
+RX << FINAL~OK~08004000#
+
+TX >> FIRM#
+RX << FIRM~OK~08000000#
+```
