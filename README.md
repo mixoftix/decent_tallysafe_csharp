@@ -10,6 +10,8 @@ Reference host test bench, multi-chain transaction builder, and local signature 
 
 This repository provides a Windows desktop reference implementation demonstrating how a host application communicates with **TallySafe** (direct or via the isolated **TallyGate** USB bridge), derives deterministic multi-account addresses, constructs unsigned transaction payloads, and independently verifies device-generated signatures before broadcasting.
 
+![TallySafe Host Test Bench](tallysafe_testbench.png)
+
 ### Supported Transports
 * **Native Windows Custom HID (`UsagePage = 0xFF00`):** Zero-dependency `hid.dll` / `setupapi.dll` P/Invoke client supporting 64-byte chunked reports (`VID: 0x0483`, `PID: 0x5741` direct or `PID: 0x5740` via TallyGate).
 * **Serial Virtual COM Port (`CDC` / `UART`):** Configurable `115200 bps` or `9600 bps` serial transport.
@@ -45,6 +47,12 @@ This repository provides a Windows desktop reference implementation demonstratin
 * **Air-Gapped Key Isolation:** Private entropy never leaves the TallySafe hardware vault. All transaction signing requests require physical user inspection and `[ACP]` button approval on the device OLED.
 * **Host-Side Independent Verification:** Every signature returned by the device is mathematically verified against the derived public key and transaction digest on the host before raw transaction assembly.
 * **One-Way Device Identity:** USB serial descriptors and `HUID#` queries expose only a one-way SHA-256 hardware identifier (`TallySafe_USB_HUID:`), never raw silicon UIDs.
+
+---
+
+## Acknowledgments
+
+* **Gemini (Google AI):** Huge thanks to my AI co-pilot for the late-night register dives, wire protocol brainstorming, and sanity-checking every byte from the MCU up to the C# test bench.
 
 ---
 
