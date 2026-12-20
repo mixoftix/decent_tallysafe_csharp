@@ -82,7 +82,7 @@ Every `sign~` command immediately replies `sign~<path>~waiting#`, renders a unif
 | **EVM (`ETH`, `BNB`, `ETC`)** | `sign~secp256k1\|<coin>\|base58\|<net>\|<acct>~<payload>#` | `<chainId_hex>\|<nonce_hex>\|<to_hex40>\|<val_hex>\|<maxFee_hex>\|<maxPrio_hex>\|<gas_hex>` -> Base64 `64B` RFC 6979 `(r\|\|s)` |
 | **UTXO (`BTC`, `LTC`)** | `sign~secp256k1\|<coin>\|segwit\|<net>\|<acct>~<payload>#` | `<txid:vout:amtSat,...>\|<to_bech32>:<outSat>\|<feeSat>` (`1..3` inputs) -> Comma-separated Base64 `64B` RFC 6979 `(r\|\|s)` per input |
 | **GPP (`TLC`, `2ZR`)** | `sign~secp256r1\|<coin>\|base58\|<net>\|<acct>~<payload>#` | `<gFrom>\|<gTo>\|<to_b58>\|<amt>\|<orderId>\|<unix>` -> Base64 `64B` RFC 6979 `(r\|\|s)` |
-| **Solana & SPL (`SOL`, `USDC`, `EURC`, `USDT`)** | `sign~ed25519\|sol\|base58\|<net>\|<acct>[|<token>]~<payload>#` | `<m\|t>\|<to_hex64>\|<rawAmt>\|<feeLamports>\|<blockhash_hex64>` -> Base64 `64B` RFC 8032 Ed25519 signature |
+| **Solana & SPL (`SOL`, `USDC`, `EURC`, `USDT`)** | `sign~ed25519\|sol\|base58\|<net>\|<acct>[\|<token>]~<payload>#` | `<m\|t>\|<to_hex64>\|<rawAmt>\|<feeLamports>\|<blockhash_hex64>` -> Base64 `64B` RFC 8032 Ed25519 signature |
 | **AZM ZK-Lock (`nnmod251`)** | `sign~nnmod251\|azm\|zklock168\|<net>\|<acct>~<payload>#` | `<to_addr>\|<amount>\|<session_idx>` -> Base64 `32B` blinded `the_sign` |
 | **General Raw Message** | `sign~<curve>\|general\|<edition>\|<net>\|<acct>~<raw_text>#` | Any UTF-8/ASCII text -> Base64 `64B` (`secp256k1`/`secp256r1`/`ed25519`) or `32B` (`nnmod251` `zklock168`, `session_idx = 0`) |
 
