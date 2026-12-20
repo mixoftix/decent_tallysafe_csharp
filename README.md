@@ -1,0 +1,55 @@
+# TallySafe Host Test Bench (`decent_tallysafe_csharp`)
+
+Reference host test bench, multi-chain transaction builder, and local signature verifier for the **TallySafe** hardware security module.
+
+> **Wire Protocol Documentation:** See [`PROTOCOL.md`](PROTOCOL.md) for the complete `BIOS` and `FIRM` command specification, framing rules, and canonical domain path layout.
+
+---
+
+## Overview
+
+This repository provides a Windows desktop reference implementation demonstrating how a host application communicates with **TallySafe** (direct or via the isolated **TallyGate** USB bridge), derives deterministic multi-account addresses, constructs unsigned transaction payloads, and independently verifies device-generated signatures before broadcasting.
+
+### Supported Transports
+* **Native Windows Custom HID (`UsagePage = 0xFF00`):** Zero-dependency `hid.dll` / `setupapi.dll` P/Invoke client supporting 64-byte chunked reports (`VID: 0x0483`, `PID: 0x5741` direct or `PID: 0x5740` via TallyGate).
+* **Serial Virtual COM Port (`CDC` / `UART`):** Configurable `115200 bps` or `9600 bps` serial transport.
+
+### Supported Asset Families & Curves
+1. **EVM (`ETH`, `BNB`, `ETC`)** — `secp256k1` (RFC 6979 deterministic ECDSA, EIP-1559 Type-2 transaction assembly & `yParity` recovery).
+2. **UTXO (`BTC`, `LTC`)** — `secp256k1` (RFC 6979 deterministic ECDSA, Native SegWit `P2WPKH` BIP-143 sighash & witness serialization).
+3. **GPP (`TLC`, `2ZR`)** — `secp256r1` / NIST P-256 (RFC 6979 deterministic ECDSA, TallyBox identity derivation & DAG order assembly).
+4. **Solana & SPL (`SOL`, `USDC`, `EURC`, `USDT`)** — `ed25519` (RFC 8032 EdDSA, Associated Token Account derivation & SPL transfer assembly).
+5. **ZKL (`AZM`)** — `nnmod251` (`zklock168` modular neural network over $\mathbb{F}_{251}$, deterministic session lock `publock~` rotation & blinded spend signing).
+
+---
+
+## Repository Structure
+
+| File | Description |
+| :--- | :--- |
+| `Form1.cs` | Main WinForms test bench UI, transport selector, multi-account switcher (`Acct #`), live exchange rate display, and protocol console. |
+| `TallySafeSerialClient.cs` | Unified Windows Native Custom HID (`hid.dll`) and Serial COM framing client. |
+| `TallySafeCrypto.cs` | Host-side cryptographic primitives (SHA-256, Hash160, Bech32 SegWit encoding, `secp256k1` / `secp256r1` / `ed25519` verification). |
+| `TallySafeBroadcaster.cs` | Live RPC / REST balance, nonce, UTXO, blockhash, and raw transaction broadcast helpers. |
+| `TxBuilderEvm.cs` | EIP-1559 transaction builder and signature assembler for `ETH`, `BNB`, and `ETC`. |
+| `TxBuilderUtxo.cs` | Native SegWit (`P2WPKH`) multi-input transaction builder for `BTC` and `LTC`. |
+| `TxBuilderGpp.cs` | `secp256r1` identity and DAG order builder for `TLC` and `2ZR`. |
+| `TxBuilderSol.cs` | Native `SOL` and SPL token (`USDC`, `EURC`, `USDT`) transaction builder and ATA helper. |
+| `TxBuilderZkl.cs` | `nnmod251` (`zklock168`) session lock and spend builder for `AZM`. |
+| `PROTOCOL.md` | Full command reference for `BIOS` (`0x08000000`) and `FIRM` (`0x08004000`). |
+
+---
+
+## Security & Audit Scope
+
+* **Air-Gapped Key Isolation:** Private entropy never leaves the TallySafe hardware vault. All transaction signing requests require physical user inspection and `[ACP]` button approval on the device OLED.
+* **Host-Side Independent Verification:** Every signature returned by the device is mathematically verified against the derived public key and transaction digest on the host before raw transaction assembly.
+* **One-Way Device Identity:** USB serial descriptors and `HUID#` queries expose only a one-way SHA-256 hardware identifier (`TallySafe_USB_HUID:`), never raw silicon UIDs.
+
+---
+
+## License
+
+Copyright (c) 2026 **shahiN Noursalehi**. All rights reserved.
+
+This repository is published strictly for **academic, research, and security audit purposes**. Viewing, studying, forking, and submitting public pull requests are permitted; running, compiling, modifying, distributing, or using this code outside this repository is prohibited. See [`LICENSE`](LICENSE) for full terms.

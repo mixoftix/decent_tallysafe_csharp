@@ -1,0 +1,1961 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Globalization;
+using System.IO.Ports;
+using System.Numerics;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace decent_tallysafe_csharp
+{
+    public partial class Form1 : Form
+    {
+        private readonly TallySafeSerialClient _client = new();
+
+        // Top Connection Bar
+        private ComboBox _cmbTransport = null!;
+        private ComboBox _cmbPorts = null!;
+        private ComboBox _cmbBaud = null!;
+        private Button _btnRefresh = null!;
+        private Button _btnConnect = null!;
+        private Button _btnPing = null!;
+        private Button _btnHuid = null!;
+        private NumericUpDown _numAccount = null!;
+        private Label _lblStatus = null!;
+
+        // Top Exchange Box & Cached Quotes
+        private TabControl _tabs = null!;
+        private ComboBox _cmbExchange = null!;
+        private Button _btnRefreshRate = null!;
+        private Label _lblSolRateInfo = null!;
+        private readonly Dictionary<string, CoinExchangeQuote> _cachedQuotes = new(StringComparer.OrdinalIgnoreCase);
+
+        // Tab 1: EVM Controls
+        private ComboBox _cmbEvmCoin = null!;
+        private ComboBox _cmbEvmNetwork = null!;
+        private TextBox _txtEvmChainId = null!;
+        private TextBox _txtEvmNonce = null!;
+        private Button _btnEvmReadAddr = null!;
+        private Button _btnEvmFetchInfo = null!;
+        private TextBox _txtEvmMyAddr = null!;
+        private Label _lblEvmMyBal = null!;
+        private TextBox _txtEvmTo = null!;
+        private TextBox _txtEvmValueEth = null!;
+        private TextBox _txtEvmMaxFeeGwei = null!;
+        private TextBox _txtEvmMaxPrioGwei = null!;
+        private TextBox _txtEvmGasLimit = null!;
+        private Button _btnEvmSign = null!;
+
+        // Tab 2: UTXO Controls
+        private ComboBox _cmbUtxoCoin = null!;
+        private ComboBox _cmbUtxoNetwork = null!;
+        private Button _btnUtxoReadAddr = null!;
+        private Button _btnUtxoFetchInfo = null!;
+        private TextBox _txtUtxoMyAddr = null!;
+        private Label _lblUtxoMyBal = null!;
+
+        private ComboBox _cmbUtxoIn1 = null!;
+        private ComboBox _cmbUtxoIn2 = null!;
+        private ComboBox _cmbUtxoIn3 = null!;
+        private List<UtxoItemInfo> _fetchedUtxos = new();
+        private bool _suppressUtxoComboEvents = false;
+
+        private TextBox _txtUtxoTo = null!;
+        private TextBox _txtUtxoOutSat = null!;
+        private TextBox _txtUtxoFeeSat = null!;
+        private Button _btnUtxoSign = null!;
+
+        // Tab 3: GPP Controls
+        private ComboBox _cmbGppCoin = null!;
+        private ComboBox _cmbGppNetwork = null!;
+        private Button _btnGppReadAddr = null!;
+        private Button _btnGppFetchInfo = null!;
+        private TextBox _txtGppMyAddr = null!;
+        private Label _lblGppMyBal = null!;
+        private ComboBox _cmbGppGraphFrom = null!;
+        private ComboBox _cmbGppGraphTo = null!;
+        private TextBox _txtGppWalletTo = null!;
+        private TextBox _txtGppAmount = null!;
+        private TextBox _txtGppOrderId = null!;
+        private Button _btnGppSign = null!;
+
+        // Tab 4: SOL Controls
+        private ComboBox _cmbSolCoin = null!;
+        private ComboBox _cmbSolNetwork = null!;
+        private Button _btnSolReadAddr = null!;
+        private Button _btnSolFetchInfo = null!;
+        private TextBox _txtSolMyAddr = null!;
+        private Label _lblSolMyBal = null!;
+        private TextBox _txtSolTo = null!;
+        private TextBox _txtSolAmount = null!;
+        private TextBox _txtSolFeeLamports = null!;
+        private TextBox _txtSolBlockhash = null!;
+        private Label _lblSolDualSummary = null!;
+        private Button _btnSolSign = null!;
+        private Button _btnSolBroadcast = null!;
+        private string? _lastSolRawTxBase64;
+
+        // Tab 5: ZKL (AZM - nnmod251) Controls
+        private ComboBox _cmbZklCoin = null!;
+        private ComboBox _cmbZklNetwork = null!;
+        private NumericUpDown _numZklSession = null!;
+        private Button _btnZklReadLock = null!;
+        private Button _btnZklFetchInfo = null!;
+        private TextBox _txtZklMyLock = null!;
+        private Label _lblZklMyBal = null!;
+        private TextBox _txtZklTo = null!;
+        private TextBox _txtZklAmount = null!;
+        private Label _lblZklDualSummary = null!;
+        private Button _btnZklSign = null!;
+
+
+        // Live dual-unit preview labels & pre-broadcast verification state
+        private Label _lblEvmDualSummary = null!;
+        private Label _lblUtxoDualSummary = null!;
+        private string? _lastEvmVerifySummary;
+        private string? _lastUtxoVerifySummary;
+
+        // Fee-related payloads
+        private ComboBox _cmbEvmFeeTier = null!;
+        private EvmFeeRatesGwei? _lastEvmFees;
+
+        private ComboBox _cmbUtxoFeeTier = null!;
+        private Label _lblUtxoFeeInfo = null!;
+        private UtxoFeeRatesSatPerVB? _lastUtxoFees;
+
+        // Broadcast buttons & cached signed payloads
+        private Button _btnEvmBroadcast = null!;
+        private Button _btnUtxoBroadcast = null!;
+        private Button _btnGppBroadcast = null!;
+
+        private string? _lastEvmRawTxHex;
+        private string? _lastUtxoRawTxHex;
+        private string? _lastGppOrderCsv;
+
+        // Bottom Console & Output Box
+        private TextBox _txtOutput = null!;
+        private Button _btnClearLog = null!;
+        private Button _btnCopyLog = null!;
+
+
+        public Form1()
+        {
+            Text = "Decent TallySafe — Hardware Wallet Protocol Testbench";
+            Size = new Size(920, 840);
+            StartPosition = FormStartPosition.CenterScreen;
+            Font = new Font("Segoe UI", 9.5f);
+
+            BuildUi();
+            WireEvents();
+            RefreshComPorts();
+        }
+        private sealed class UtxoComboChoice
+        {
+            public UtxoItemInfo? Item { get; init; }
+            public override string ToString()
+            {
+                if (Item == null) return "(None)";
+                string status = Item.Confirmed ? "Confirmed" : "Mempool";
+                return $"{Item.ValueSat,10} sat  |  {Item.TxId}:{Item.Vout}  [{status}]";
+            }
+        }
+
+        private void BuildUi()
+        {
+            Size = new Size(1036, 790);
+
+            // 1A. Top Device Connection GroupBox (Left: 560px)
+            GroupBox grpConn = new()
+            {
+                Text = "TallySafe Device Connection (Custom HID / Serial COM)",
+                Location = new Point(12, 10),
+                Size = new Size(560, 65)
+            };
+
+            _cmbTransport = new() { Location = new Point(10, 24), Width = 90, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbTransport.Items.AddRange(new object[] { "HID (Auto)", "COM Port" });
+            _cmbTransport.SelectedIndex = 0;
+
+            _cmbPorts = new() { Location = new Point(106, 24), Width = 78, DropDownStyle = ComboBoxStyle.DropDownList, Enabled = false };
+            _cmbBaud = new() { Location = new Point(190, 24), Width = 72, DropDownStyle = ComboBoxStyle.DropDownList, Enabled = false };
+            _cmbBaud.Items.AddRange(new object[] { "115200", "9600" });
+            _cmbBaud.SelectedIndex = 0;
+
+            _btnRefresh = new() { Text = "Refresh", Location = new Point(268, 23), Size = new Size(72, 27) };
+            _btnConnect = new() { Text = "Connect", Location = new Point(345, 23), Size = new Size(76, 27) };
+            _btnPing = new() { Text = "Ping#", Location = new Point(426, 23), Size = new Size(58, 27), Enabled = false };
+            _btnHuid = new() { Text = "HUID#", Location = new Point(488, 23), Size = new Size(62, 27), Enabled = false };
+
+            grpConn.Controls.AddRange(new Control[]
+            {
+                _cmbTransport, _cmbPorts, _cmbBaud,
+                _btnRefresh, _btnConnect, _btnPing, _btnHuid
+            });
+            Controls.Add(grpConn);
+
+            // 1B. Separate Wallet Account GroupBox (Middle: 138px)
+            GroupBox grpAcct = new()
+            {
+                Text = "Wallet Account",
+                Location = new Point(580, 10),
+                Size = new Size(138, 65)
+            };
+
+            grpAcct.Controls.Add(new Label { Text = "Acct #:", Location = new Point(12, 28), AutoSize = true });
+            _numAccount = new()
+            {
+                Location = new Point(62, 25),
+                Width = 64,
+                Minimum = 0,
+                Maximum = 999999,
+                Value = 0
+            };
+            grpAcct.Controls.Add(_numAccount);
+            Controls.Add(grpAcct);
+
+            // 1C. Separate Exchange Rate GroupBox (Right: 282px)
+            GroupBox grpExch = new()
+            {
+                Text = "Exchange Rate",
+                Location = new Point(726, 10),
+                Size = new Size(282, 65)
+            };
+
+            grpExch.Controls.Add(new Label { Text = "Src:", Location = new Point(10, 28), AutoSize = true });
+            _cmbExchange = new()
+            {
+                Location = new Point(44, 24),
+                Width = 152,
+                DropDownStyle = ComboBoxStyle.DropDownList
+            };
+            _cmbExchange.Items.AddRange(new object[]
+            {
+                "Auto",
+                "MEXC",
+                "Kraken",
+                "CoinPaprika",
+                "Binance !",
+                "KuCoin !",
+                "CryptoCompare !"
+            });
+            _cmbExchange.SelectedIndex = 0;
+
+            _btnRefreshRate = new()
+            {
+                Text = "Fetch",
+                Location = new Point(202, 23),
+                Size = new Size(68, 27)
+            };
+            grpExch.Controls.AddRange(new Control[] { _cmbExchange, _btnRefreshRate });
+            Controls.Add(grpExch);
+
+            // 2. Main 5-Family TabControl (996px wide)
+            _tabs = new()
+            {
+                Location = new Point(12, 85),
+                Size = new Size(996, 462)
+            };
+
+            TabPage tabEvm = new("Family 1: EVM (ETH / BNB / ETC)");
+            TabPage tabUtxo = new("Family 2: UTXO (BTC / LTC)");
+            TabPage tabGpp = new("Family 3: GPP (TLC / 2ZR)");
+            TabPage tabSol = new("Family 4: SOL (Solana)");
+            TabPage tabZkl = new("Family 5: ZKL (AZM)");
+
+            BuildEvmTab(tabEvm);
+            BuildUtxoTab(tabUtxo);
+            BuildGppTab(tabGpp);
+            BuildSolTab(tabSol);
+            BuildZklTab(tabZkl);
+
+            _tabs.TabPages.AddRange(new[] { tabEvm, tabUtxo, tabGpp, tabSol, tabZkl });
+            Controls.Add(_tabs);
+
+            // 3. Bottom Reconstruction & Serial Console GroupBox (996px wide)
+            GroupBox grpOut = new()
+            {
+                Text = "Protocol Log, Verification & Broadcast-Ready Raw Transaction",
+                Location = new Point(12, 555),
+                Size = new Size(996, 180)
+            };
+
+            _txtOutput = new()
+            {
+                Location = new Point(12, 22),
+                Size = new Size(970, 118),
+                Multiline = true,
+                ScrollBars = ScrollBars.Both,
+                WordWrap = false,
+                ReadOnly = true,
+                Font = new Font("Consolas", 9.5f),
+                BackColor = Color.FromArgb(24, 24, 28),
+                ForeColor = Color.LightGreen
+            };
+
+            _btnCopyLog = new() { Text = "Copy Console", Location = new Point(750, 146), Size = new Size(112, 27) };
+            _btnClearLog = new() { Text = "Clear Console", Location = new Point(870, 146), Size = new Size(112, 27) };
+
+            grpOut.Controls.AddRange(new Control[] { _txtOutput, _btnCopyLog, _btnClearLog });
+            Controls.Add(grpOut);
+
+            ClientSize = new Size(1020, 745);
+        }
+
+        private static GroupBox CreateMyWalletGroupBox(
+            out Button btnRead,
+            out Button btnFetch,
+            out TextBox txtAddr,
+            out Label lblBal,
+            string addrLabel = "My Address:",
+            string readBtnText = "Read My Address")
+        {
+            GroupBox grpWallet = new()
+            {
+                Text = "2. My Wallet Info",
+                Location = new Point(12, 82),
+                Size = new Size(960, 98)
+            };
+
+            grpWallet.Controls.Add(new Label { Text = addrLabel, Location = new Point(15, 29), AutoSize = true });
+            txtAddr = new()
+            {
+                Location = new Point(105, 25),
+                Width = 835,
+                ReadOnly = false,
+                Font = new Font("Consolas", 9.5f)
+            };
+
+            btnRead = new() { Text = readBtnText, Location = new Point(15, 58), Size = new Size(155, 29), Enabled = false };
+            btnFetch = new() { Text = "Fetch Account Info", Location = new Point(180, 58), Size = new Size(155, 29), Enabled = true };
+
+            lblBal = new()
+            {
+                Text = "Balance: -",
+                Location = new Point(355, 64),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                ForeColor = Color.DarkBlue
+            };
+
+            grpWallet.Controls.AddRange(new Control[] { txtAddr, btnRead, btnFetch, lblBal });
+            return grpWallet;
+        }
+
+
+        private void PopulateUtxoDropdowns(IReadOnlyList<UtxoItemInfo> utxos)
+        {
+            _suppressUtxoComboEvents = true;
+            try
+            {
+                _fetchedUtxos = new List<UtxoItemInfo>(utxos);
+                ComboBox[] boxes = { _cmbUtxoIn1, _cmbUtxoIn2, _cmbUtxoIn3 };
+
+                foreach (var box in boxes)
+                {
+                    box.Items.Clear();
+                    box.Items.Add(new UtxoComboChoice { Item = null }); // Index 0 = (None)
+                    foreach (var u in utxos)
+                    {
+                        box.Items.Add(new UtxoComboChoice { Item = u });
+                    }
+                    box.SelectedIndex = 0;
+                }
+
+                // Auto-select the largest UTXO in Input 1 by default if available
+                if (utxos.Count > 0)
+                {
+                    _cmbUtxoIn1.SelectedIndex = 1;
+                }
+            }
+            finally
+            {
+                _suppressUtxoComboEvents = false;
+            }
+        }
+        private void OnUtxoDropdownChanged(ComboBox changedBox)
+        {
+            if (_suppressUtxoComboEvents) return;
+            _suppressUtxoComboEvents = true;
+            try
+            {
+                if (changedBox.SelectedItem is UtxoComboChoice picked && picked.Item != null)
+                {
+                    ComboBox[] boxes = { _cmbUtxoIn1, _cmbUtxoIn2, _cmbUtxoIn3 };
+                    foreach (var other in boxes)
+                    {
+                        if (!ReferenceEquals(other, changedBox) &&
+                            other.SelectedItem is UtxoComboChoice otherChoice &&
+                            otherChoice.Item != null &&
+                            otherChoice.Item.TxId == picked.Item.TxId &&
+                            otherChoice.Item.Vout == picked.Item.Vout)
+                        {
+                            other.SelectedIndex = 0; // Reset duplicate slot to (None)
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                _suppressUtxoComboEvents = false;
+            }
+
+            RecalculateUtxoFeeBox();
+        }
+        private List<UtxoItemInfo> GetSelectedUtxos()
+        {
+            List<UtxoItemInfo> selected = new();
+            ComboBox[] boxes = { _cmbUtxoIn1, _cmbUtxoIn2, _cmbUtxoIn3 };
+            foreach (var box in boxes)
+            {
+                if (box.SelectedItem is UtxoComboChoice choice && choice.Item != null)
+                {
+                    selected.Add(choice.Item);
+                }
+            }
+            return selected;
+        }
+
+
+        private void BuildEvmTab(TabPage tab)
+        {
+            GroupBox grpNet = new() { Text = "1. Network & Chain Selection", Location = new Point(12, 10), Size = new Size(845, 65) };
+            grpNet.Controls.Add(new Label { Text = "Coin:", Location = new Point(15, 28), AutoSize = true });
+            _cmbEvmCoin = new() { Location = new Point(60, 24), Width = 100, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbEvmCoin.Items.AddRange(new object[] { "eth", "bnb", "etc" });
+            _cmbEvmCoin.SelectedIndex = 0;
+
+            grpNet.Controls.Add(new Label { Text = "Environment:", Location = new Point(180, 28), AutoSize = true });
+            _cmbEvmNetwork = new() { Location = new Point(268, 24), Width = 140, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbEvmNetwork.Items.AddRange(new object[] { "Mainnet", "Testnet" });
+            _cmbEvmNetwork.SelectedIndex = 1;
+
+            grpNet.Controls.Add(new Label { Text = "Chain ID:", Location = new Point(430, 28), AutoSize = true });
+            _txtEvmChainId = new() { Text = "11155111", Location = new Point(495, 25), Width = 100 };
+
+            grpNet.Controls.Add(new Label { Text = "Nonce:", Location = new Point(620, 28), AutoSize = true });
+            _txtEvmNonce = new() { Text = "0", Location = new Point(670, 25), Width = 80 };
+
+            grpNet.Controls.AddRange(new Control[] { _cmbEvmCoin, _cmbEvmNetwork, _txtEvmChainId, _txtEvmNonce });
+
+            GroupBox grpWallet = CreateMyWalletGroupBox(out _btnEvmReadAddr, out _btnEvmFetchInfo, out _txtEvmMyAddr, out _lblEvmMyBal);
+
+            GroupBox grpParams = new() { Text = "3. EIP-1559 / EIP-155 Transaction Parameters", Location = new Point(12, 188), Size = new Size(845, 190) };
+            grpParams.Controls.Add(new Label { Text = "To Address (0x):", Location = new Point(15, 30), AutoSize = true });
+            _txtEvmTo = new() { Text = "0x742d35Cc6634C0532925a3b844Bc454e4438f44e", Location = new Point(135, 27), Width = 360 };
+
+            grpParams.Controls.Add(new Label { Text = "Amount (Native):", Location = new Point(520, 30), AutoSize = true });
+            _txtEvmValueEth = new() { Text = "0.01", Location = new Point(635, 27), Width = 115 };
+
+            grpParams.Controls.Add(new Label { Text = "Fee Speed:", Location = new Point(765, 30), AutoSize = true });
+            _cmbEvmFeeTier = new() { Location = new Point(765, 50), Width = 68, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbEvmFeeTier.Items.AddRange(new object[] { "Eco", "Std", "Fast" });
+            _cmbEvmFeeTier.SelectedIndex = 1;
+
+            grpParams.Controls.Add(new Label { Text = "Max Fee (Gwei):", Location = new Point(15, 70), AutoSize = true });
+            _txtEvmMaxFeeGwei = new() { Text = "20", Location = new Point(135, 67), Width = 100 };
+
+            grpParams.Controls.Add(new Label { Text = "Priority Fee (Gwei):", Location = new Point(265, 70), AutoSize = true });
+            _txtEvmMaxPrioGwei = new() { Text = "1", Location = new Point(390, 67), Width = 105 };
+
+            grpParams.Controls.Add(new Label { Text = "Gas Limit:", Location = new Point(520, 70), AutoSize = true });
+            _txtEvmGasLimit = new() { Text = "21000", Location = new Point(635, 67), Width = 115 };
+
+            // Dual coin-fraction + wei/Gwei live preview row
+            _lblEvmDualSummary = new()
+            {
+                Text = "OLED Preview -> Amt: 0.01000000 ETH | Max Fee: 0.00042000 ETH (420,000 Gwei)",
+                Location = new Point(15, 106),
+                AutoSize = true,
+                Font = new Font("Consolas", 9f, FontStyle.Bold),
+                ForeColor = Color.DarkSlateBlue
+            };
+
+            _btnEvmSign = new() { Text = "Sign & Reconstruct EVM Raw Tx", Location = new Point(15, 140), Size = new Size(260, 32), Enabled = false };
+            _btnEvmBroadcast = new() { Text = "Broadcast EVM Raw Tx", Location = new Point(285, 140), Size = new Size(210, 32), Enabled = false };
+
+            grpParams.Controls.AddRange(new Control[]
+            {
+                _txtEvmTo, _txtEvmValueEth, _cmbEvmFeeTier,
+                _txtEvmMaxFeeGwei, _txtEvmMaxPrioGwei, _txtEvmGasLimit,
+                _lblEvmDualSummary, _btnEvmSign, _btnEvmBroadcast
+            });
+            tab.Controls.AddRange(new Control[] { grpNet, grpWallet, grpParams });
+        }
+        private void BuildUtxoTab(TabPage tab)
+        {
+            GroupBox grpNet = new() { Text = "1. UTXO Chain & Environment (Native SegWit P2WPKH)", Location = new Point(12, 10), Size = new Size(845, 65) };
+            grpNet.Controls.Add(new Label { Text = "Coin:", Location = new Point(15, 28), AutoSize = true });
+            _cmbUtxoCoin = new() { Location = new Point(60, 24), Width = 100, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbUtxoCoin.Items.AddRange(new object[] { "btc", "ltc" });
+            _cmbUtxoCoin.SelectedIndex = 0;
+
+            grpNet.Controls.Add(new Label { Text = "Environment:", Location = new Point(185, 28), AutoSize = true });
+            _cmbUtxoNetwork = new() { Location = new Point(275, 24), Width = 150, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbUtxoNetwork.Items.AddRange(new object[] { "Mainnet", "Testnet" });
+            _cmbUtxoNetwork.SelectedIndex = 1;
+
+            grpNet.Controls.Add(new Label { Text = "Note: Select 1–3 UTXOs; Self-change >= 546 sat is auto-derived.", Location = new Point(445, 28), AutoSize = true, ForeColor = Color.DimGray });
+            grpNet.Controls.AddRange(new Control[] { _cmbUtxoCoin, _cmbUtxoNetwork });
+
+            GroupBox grpWallet = CreateMyWalletGroupBox(out _btnUtxoReadAddr, out _btnUtxoFetchInfo, out _txtUtxoMyAddr, out _lblUtxoMyBal);
+
+            GroupBox grpParams = new() { Text = "3. BIP-143 UTXO Selection (Up to 3) & Recipient Parameters", Location = new Point(12, 188), Size = new Size(845, 240) };
+
+            // Row 1: Input 1 (full width)
+            grpParams.Controls.Add(new Label { Text = "Input 1:", Location = new Point(15, 26), AutoSize = true });
+            _cmbUtxoIn1 = new() { Location = new Point(95, 22), Width = 735, DropDownStyle = ComboBoxStyle.DropDownList, Font = new Font("Consolas", 9f) };
+
+            // Row 2: Input 2 (full width)
+            grpParams.Controls.Add(new Label { Text = "Input 2:", Location = new Point(15, 58), AutoSize = true });
+            _cmbUtxoIn2 = new() { Location = new Point(95, 54), Width = 735, DropDownStyle = ComboBoxStyle.DropDownList, Font = new Font("Consolas", 9f) };
+
+            // Row 3: Input 3 (full width)
+            grpParams.Controls.Add(new Label { Text = "Input 3:", Location = new Point(15, 90), AutoSize = true });
+            _cmbUtxoIn3 = new() { Location = new Point(95, 86), Width = 735, DropDownStyle = ComboBoxStyle.DropDownList, Font = new Font("Consolas", 9f) };
+
+            PopulateUtxoDropdowns(Array.Empty<UtxoItemInfo>());
+
+            // Row 4: Recipient, Send (Coin), Fee (Coin)
+            grpParams.Controls.Add(new Label { Text = "To Address:", Location = new Point(15, 126), AutoSize = true });
+            _txtUtxoTo = new()
+            {
+                Text = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx",
+                Location = new Point(95, 123),
+                Width = 370,
+                Font = new Font("Consolas", 9f)
+            };
+
+            grpParams.Controls.Add(new Label { Text = "Send (Coin):", Location = new Point(475, 126), AutoSize = true });
+            _txtUtxoOutSat = new() { Text = "0.00030000", Location = new Point(555, 123), Width = 100 };
+
+            grpParams.Controls.Add(new Label { Text = "Fee (Coin):", Location = new Point(665, 126), AutoSize = true });
+            _txtUtxoFeeSat = new() { Text = "0.00001500", Location = new Point(735, 123), Width = 95 };
+
+            // Row 5: Dual coin-fraction + satoshi live preview row
+            _lblUtxoDualSummary = new()
+            {
+                Text = "OLED -> Amt: 0.00030000 BTC (30,000 sat) | Fee: 0.00001500 BTC (1,500 sat)",
+                Location = new Point(15, 159),
+                AutoSize = true,
+                Font = new Font("Consolas", 9f, FontStyle.Bold),
+                ForeColor = Color.DarkSlateBlue
+            };
+
+            // Row 6: Sign, Broadcast, Fee Speed, Live vBytes summary
+            _btnUtxoSign = new() { Text = "Sign & Reconstruct UTXO Raw Tx", Location = new Point(15, 192), Size = new Size(260, 32), Enabled = false };
+            _btnUtxoBroadcast = new() { Text = "Broadcast UTXO Raw Tx", Location = new Point(285, 192), Size = new Size(210, 32), Enabled = false };
+
+            grpParams.Controls.Add(new Label { Text = "Speed:", Location = new Point(510, 198), AutoSize = true });
+            _cmbUtxoFeeTier = new() { Location = new Point(560, 195), Width = 72, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbUtxoFeeTier.Items.AddRange(new object[] { "Eco", "Std", "Fast" });
+            _cmbUtxoFeeTier.SelectedIndex = 1;
+
+            _lblUtxoFeeInfo = new() { Text = "Rate: - sat/vB", Location = new Point(642, 198), AutoSize = true, ForeColor = Color.DimGray };
+
+            grpParams.Controls.AddRange(new Control[]
+            {
+                _cmbUtxoIn1, _cmbUtxoIn2, _cmbUtxoIn3,
+                _txtUtxoTo, _txtUtxoOutSat, _txtUtxoFeeSat,
+                _lblUtxoDualSummary,
+                _btnUtxoSign, _btnUtxoBroadcast, _cmbUtxoFeeTier, _lblUtxoFeeInfo
+            });
+            tab.Controls.AddRange(new Control[] { grpNet, grpWallet, grpParams });
+        }
+        private void BuildGppTab(TabPage tab)
+        {
+            GroupBox grpNet = new() { Text = "1. GPP Coin & Environment", Location = new Point(12, 10), Size = new Size(845, 65) };
+            grpNet.Controls.Add(new Label { Text = "Coin:", Location = new Point(15, 28), AutoSize = true });
+            _cmbGppCoin = new() { Location = new Point(60, 24), Width = 100, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbGppCoin.Items.AddRange(new object[] { "tlc", "2zr" });
+            _cmbGppCoin.SelectedIndex = 0;
+
+            grpNet.Controls.Add(new Label { Text = "Environment:", Location = new Point(185, 28), AutoSize = true });
+            _cmbGppNetwork = new() { Location = new Point(275, 24), Width = 150, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbGppNetwork.Items.AddRange(new object[] { "Mainnet", "Testnet" });
+            _cmbGppNetwork.SelectedIndex = 0;
+
+            grpNet.Controls.Add(new Label { Text = "Note: Fixed fee; Testnet uses 'tboxB...' addresses & gpp_test.mixoftix.net.", Location = new Point(445, 28), AutoSize = true, ForeColor = Color.DimGray });
+            grpNet.Controls.AddRange(new Control[] { _cmbGppCoin, _cmbGppNetwork });
+
+            GroupBox grpWallet = CreateMyWalletGroupBox(out _btnGppReadAddr, out _btnGppFetchInfo, out _txtGppMyAddr, out _lblGppMyBal);
+
+            GroupBox grpParams = new() { Text = "3. GPP Transfer Parameters (Fixed Fee)", Location = new Point(12, 188), Size = new Size(845, 195) };
+
+            grpParams.Controls.Add(new Label { Text = "Graph From:", Location = new Point(15, 30), AutoSize = true });
+            _cmbGppGraphFrom = new() { Location = new Point(135, 27), Width = 240, DropDownStyle = ComboBoxStyle.DropDown };
+            _cmbGppGraphFrom.Items.AddRange(new object[] { "gpp_mars.mixoftix.net", "gpp_venus.mixoftix.net", "gpp_pluto.mixoftix.net" });
+            _cmbGppGraphFrom.SelectedIndex = 0;
+
+            grpParams.Controls.Add(new Label { Text = "Graph To:", Location = new Point(405, 30), AutoSize = true });
+            _cmbGppGraphTo = new() { Location = new Point(485, 27), Width = 240, DropDownStyle = ComboBoxStyle.DropDown };
+            _cmbGppGraphTo.Items.AddRange(new object[] { "gpp_mars.mixoftix.net", "gpp_venus.mixoftix.net", "gpp_pluto.mixoftix.net" });
+            _cmbGppGraphTo.SelectedIndex = 0;
+
+            grpParams.Controls.Add(new Label { Text = "To Wallet:", Location = new Point(15, 70), AutoSize = true });
+            _txtGppWalletTo = new() { Text = "boxB1a2b3c4d5e6789ABCDEFGHJKLMNPQRSTUVWXYZabcdefgh", Location = new Point(135, 67), Width = 590 };
+
+            grpParams.Controls.Add(new Label { Text = "Amount:", Location = new Point(15, 110), AutoSize = true });
+            _txtGppAmount = new() { Text = "10.00000000", Location = new Point(135, 107), Width = 140 };
+
+            grpParams.Controls.Add(new Label { Text = "Order ID (Opt):", Location = new Point(305, 110), AutoSize = true });
+            _txtGppOrderId = new() { Text = "1001", Location = new Point(415, 107), Width = 170 };
+
+            _btnGppSign = new() { Text = "Sign & Build GPP Broadcast Parcel", Location = new Point(15, 148), Size = new Size(260, 32), Enabled = false };
+            _btnGppBroadcast = new() { Text = "Broadcast GPP Order", Location = new Point(285, 148), Size = new Size(210, 32), Enabled = false };
+
+            grpParams.Controls.AddRange(new Control[] { _cmbGppGraphFrom, _cmbGppGraphTo, _txtGppWalletTo, _txtGppAmount, _txtGppOrderId, _btnGppSign, _btnGppBroadcast });
+            UpdateGppPreset();
+
+            tab.Controls.AddRange(new Control[] { grpNet, grpWallet, grpParams });
+        }
+        private void BuildSolTab(TabPage tab)
+        {
+            GroupBox grpNet = new() { Text = "1. Solana Asset & Cluster Selection", Location = new Point(12, 10), Size = new Size(845, 65) };
+
+            grpNet.Controls.Add(new Label { Text = "Coin:", Location = new Point(15, 28), AutoSize = true });
+            _cmbSolCoin = new() { Location = new Point(60, 24), Width = 95, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbSolCoin.Items.AddRange(new object[] { "sol", "usdc", "eurc", "usdt" });
+            _cmbSolCoin.SelectedIndex = 0;
+
+            grpNet.Controls.Add(new Label { Text = "Environment:", Location = new Point(175, 28), AutoSize = true });
+            _cmbSolNetwork = new() { Location = new Point(265, 24), Width = 155, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbSolNetwork.Items.AddRange(new object[] { "Mainnet", "Testnet" });
+            _cmbSolNetwork.SelectedIndex = 1;
+
+            //grpNet.Controls.Add(new Label { Text = "Ed25519 + Zero-Trust On-Device PDA | Base Fee = 5,000 lamports", Location = new Point(435, 28), AutoSize = true, ForeColor = Color.DimGray });
+            //grpNet.Controls.AddRange(new Control[] { _cmbSolCoin, _cmbSolNetwork });
+
+            _lblSolRateInfo = new()
+            {
+                Text = "Rate: Click [Refresh Rate] (SOL -> USDT / USDC)",
+                Location = new Point(435, 28),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                ForeColor = Color.DarkSlateBlue
+            };
+            grpNet.Controls.AddRange(new Control[] { _cmbSolCoin, _cmbSolNetwork, _lblSolRateInfo });
+
+            GroupBox grpWallet = CreateMyWalletGroupBox(out _btnSolReadAddr, out _btnSolFetchInfo, out _txtSolMyAddr, out _lblSolMyBal);
+
+            GroupBox grpParams = new() { Text = "3. Solana Transfer / SPL TransferChecked Parameters", Location = new Point(12, 188), Size = new Size(845, 195) };
+            grpParams.Controls.Add(new Label { Text = "To Address:", Location = new Point(15, 30), AutoSize = true });
+            _txtSolTo = new() { Text = "9aE476sH92Vz7DMPyq5WLPkrKWivxeuTKEFKd2sZZcde", Location = new Point(110, 27), Width = 420, Font = new Font("Consolas", 9f) };
+
+            grpParams.Controls.Add(new Label { Text = "Amount:", Location = new Point(545, 30), AutoSize = true });
+            _txtSolAmount = new() { Text = "0.01", Location = new Point(645, 27), Width = 110 };
+
+            grpParams.Controls.Add(new Label { Text = "Blockhash:", Location = new Point(15, 70), AutoSize = true });
+            _txtSolBlockhash = new() { Text = "", Location = new Point(110, 67), Width = 420, Font = new Font("Consolas", 9f) };
+
+            grpParams.Controls.Add(new Label { Text = "Fee (lamports):", Location = new Point(545, 70), AutoSize = true });
+            _txtSolFeeLamports = new() { Text = "5000", Location = new Point(645, 67), Width = 110 };
+
+            _lblSolDualSummary = new()
+            {
+                Text = "OLED -> Amt: 0.01000000 SOL (10,000,000 lamports) | Fee: 0.00000500 SOL (5,000 lamports)",
+                Location = new Point(15, 108),
+                AutoSize = true,
+                Font = new Font("Consolas", 9f, FontStyle.Bold),
+                ForeColor = Color.DarkSlateBlue
+            };
+
+            _btnSolSign = new() { Text = "Sign & Reconstruct SOL / SPL Tx", Location = new Point(15, 145), Size = new Size(260, 32), Enabled = false };
+            _btnSolBroadcast = new() { Text = "Broadcast SOL Raw Tx", Location = new Point(285, 145), Size = new Size(210, 32), Enabled = false };
+
+            grpParams.Controls.AddRange(new Control[]
+            {
+                _txtSolTo, _txtSolAmount, _txtSolBlockhash, _txtSolFeeLamports,
+                _lblSolDualSummary, _btnSolSign, _btnSolBroadcast
+            });
+            tab.Controls.AddRange(new Control[] { grpNet, grpWallet, grpParams });
+        }
+        private void BuildZklTab(TabPage tab)
+        {
+            GroupBox grpNet = new() { Text = "1. ZK-Lock Coin, Environment & Session Index (nnmod251 | zklock168)", Location = new Point(12, 10), Size = new Size(960, 65) };
+
+            grpNet.Controls.Add(new Label { Text = "Coin:", Location = new Point(15, 28), AutoSize = true });
+            _cmbZklCoin = new() { Location = new Point(60, 24), Width = 95, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbZklCoin.Items.AddRange(new object[] { "azm" });
+            _cmbZklCoin.SelectedIndex = 0;
+
+            grpNet.Controls.Add(new Label { Text = "Environment:", Location = new Point(175, 28), AutoSize = true });
+            _cmbZklNetwork = new() { Location = new Point(265, 24), Width = 135, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbZklNetwork.Items.AddRange(new object[] { "Mainnet", "Testnet" });
+            _cmbZklNetwork.SelectedIndex = 1;
+
+            grpNet.Controls.Add(new Label { Text = "Session #:", Location = new Point(420, 28), AutoSize = true });
+            _numZklSession = new() { Location = new Point(492, 25), Width = 75, Minimum = 0, Maximum = 999999, Value = 0 };
+
+            grpNet.Controls.Add(new Label
+            {
+                Text = "Session 0 = Genesis Lock (A_0); increment Session # for each change lock.",
+                Location = new Point(580, 28),
+                AutoSize = true,
+                ForeColor = Color.DimGray
+            });
+
+            grpNet.Controls.AddRange(new Control[] { _cmbZklCoin, _cmbZklNetwork, _numZklSession });
+
+            GroupBox grpWallet = CreateMyWalletGroupBox(
+                out _btnZklReadLock,
+                out _btnZklFetchInfo,
+                out _txtZklMyLock,
+                out _lblZklMyBal,
+                addrLabel: "Session Lock:",
+                readBtnText: "Read Session Lock");
+
+            GroupBox grpParams = new() { Text = "3. AZM Modular NN Spend Parameters (Zero-Fee ZK-Lock)", Location = new Point(12, 188), Size = new Size(960, 195) };
+
+            grpParams.Controls.Add(new Label { Text = "To Lock / Addr:", Location = new Point(15, 30), AutoSize = true });
+            _txtZklTo = new()
+            {
+                Text = "azm1qrecipientaddr",
+                Location = new Point(125, 27),
+                Width = 540,
+                Font = new Font("Consolas", 9.5f)
+            };
+
+            grpParams.Controls.Add(new Label { Text = "Amount (AZM):", Location = new Point(680, 30), AutoSize = true });
+            _txtZklAmount = new() { Text = "25.5", Location = new Point(785, 27), Width = 140 };
+
+            _lblZklDualSummary = new()
+            {
+                Text = "OLED -> Coin: AZM | Chain: testnet | Acct #0 | Session #0 | Fee: 0.00000000",
+                Location = new Point(15, 74),
+                AutoSize = true,
+                Font = new Font("Consolas", 9f, FontStyle.Bold),
+                ForeColor = Color.DarkSlateBlue
+            };
+
+            _btnZklSign = new() { Text = "Sign AZM ZK-Lock Spend (nnmod251)", Location = new Point(15, 118), Size = new Size(280, 34), Enabled = false };
+
+            grpParams.Controls.AddRange(new Control[]
+            {
+                _txtZklTo, _txtZklAmount, _lblZklDualSummary, _btnZklSign
+            });
+
+            tab.Controls.AddRange(new Control[] { grpNet, grpWallet, grpParams });
+        }
+
+
+        private uint CurrentAccountIndex => (uint)_numAccount.Value;
+        private void WireEvents()
+        {
+            _client.RawLog += msg => BeginInvoke(() => AppendLog(msg));
+            _btnRefresh.Click += (_, _) => RefreshComPorts();
+            _btnClearLog.Click += (_, _) => _txtOutput.Clear();
+
+            _btnCopyLog.Click += (_, _) =>
+            {
+                if (!string.IsNullOrEmpty(_txtOutput.Text))
+                {
+                    Clipboard.SetText(_txtOutput.Text);
+                    AppendLog("[SYS] Console output copied to clipboard.");
+                }
+            };
+
+            _btnRefreshRate.Click += async (_, _) => await RefreshActiveCoinRateAsync();
+            _tabs.SelectedIndexChanged += (_, _) => UpdateActiveTabRateDisplay();
+
+            _cmbTransport.SelectedIndexChanged += (_, _) =>
+            {
+                bool isCom = (_cmbTransport.SelectedIndex == 1);
+                _cmbPorts.Enabled = !_client.IsOpen && isCom;
+                _cmbBaud.Enabled = !_client.IsOpen && isCom;
+                RefreshComPorts();
+            };
+
+            _numAccount.ValueChanged += (_, _) =>
+            {
+                _txtEvmMyAddr.Clear(); _lblEvmMyBal.Text = "Balance: -";
+                _txtUtxoMyAddr.Clear(); _lblUtxoMyBal.Text = "Balance: -"; PopulateUtxoDropdowns(Array.Empty<UtxoItemInfo>());
+                _txtGppMyAddr.Clear(); _lblGppMyBal.Text = "Balance: -";
+                _txtSolMyAddr.Clear(); _lblSolMyBal.Text = "Balance: -";
+                _txtZklMyLock.Clear(); _lblZklMyBal.Text = "Balance: -";
+
+                AppendLog($"[ACCOUNT] Switched active wallet index to Account #{CurrentAccountIndex}.");
+            };
+
+            _btnConnect.Click += async (_, _) =>
+            {
+                if (_client.IsOpen)
+                {
+                    _client.Close();
+                    SetConnectedUi(false);
+                    AppendLog("[SYS] Disconnected.");
+                    return;
+                }
+
+                try
+                {
+                    if (_cmbTransport.SelectedIndex == 0)
+                    {
+                        _client.OpenHid();
+                        SetConnectedUi(true);
+                        AppendLog($"[SYS] Connected via Custom HID: {_client.ConnectedLabel}");
+                    }
+                    else if (_cmbPorts.SelectedItem is string port)
+                    {
+                        int baud = int.TryParse(_cmbBaud.Text, out int b) ? b : 115200;
+                        _client.Open(port, baud);
+                        SetConnectedUi(true);
+                        AppendLog($"[SYS] Connected to {port} @ {baud} bps.");
+                    }
+                    else
+                    {
+                        MessageBox.Show("Select a valid COM port first.", "COM Error");
+                        return;
+                    }
+
+                    // Auto-query PING# and HUID# on connect
+                    string pong = await _client.SendAndWaitAsync("PING#", 2500);
+                    string huid = await _client.SendAndWaitAsync("HUID#", 2500);
+                    AppendLog($"[STATUS] {pong} | {huid}");
+                }
+                catch (Exception ex)
+                {
+                    _client.Close();
+                    SetConnectedUi(false);
+                    MessageBox.Show(ex.Message, "Connection Error");
+                }
+            };
+
+            _btnPing.Click += async (_, _) =>
+            {
+                try
+                {
+                    string reply = await _client.SendAndWaitAsync("PING#");
+                    AppendLog($"[PING] Device replied: {reply}");
+                }
+                catch (Exception ex) { AppendLog($"[ERR] {ex.Message}"); }
+            };
+
+            _btnHuid.Click += async (_, _) =>
+            {
+                try
+                {
+                    string reply = await _client.SendAndWaitAsync("HUID#");
+                    AppendLog($"[HUID] Device replied: {reply}");
+                }
+                catch (Exception ex) { AppendLog($"[ERR] {ex.Message}"); }
+            };
+
+            _client.DeviceHandshakeReceived += token => BeginInvoke(() =>
+            {
+                AppendLog($"[HANDSHAKE] TallySafe awake token received: {token}");
+            });
+
+            // Dynamic Mainnet / Testnet presets
+            _cmbEvmCoin.SelectedIndexChanged += (_, _) => { UpdateEvmChainPreset(); _lblEvmMyBal.Text = "Balance: -"; UpdateEvmDualPreview(); };
+            _cmbEvmNetwork.SelectedIndexChanged += (_, _) => { UpdateEvmChainPreset(); _lblEvmMyBal.Text = "Balance: -"; UpdateEvmDualPreview(); };
+            _cmbUtxoCoin.SelectedIndexChanged += (_, _) => { UpdateUtxoPreset(); _txtUtxoMyAddr.Clear(); _lblUtxoMyBal.Text = "Balance: -"; PopulateUtxoDropdowns(Array.Empty<UtxoItemInfo>()); UpdateUtxoDualPreview(); };
+            _cmbUtxoNetwork.SelectedIndexChanged += (_, _) => { UpdateUtxoPreset(); _txtUtxoMyAddr.Clear(); _lblUtxoMyBal.Text = "Balance: -"; PopulateUtxoDropdowns(Array.Empty<UtxoItemInfo>()); UpdateUtxoDualPreview(); };
+            _cmbGppNetwork.SelectedIndexChanged += (_, _) => { UpdateGppPreset(); _txtGppMyAddr.Clear(); _lblGppMyBal.Text = "Balance: -"; };
+
+            _cmbSolCoin.SelectedIndexChanged += (_, _) =>
+            {
+                _lblSolMyBal.Text = "Balance: -";
+                UpdateSolDualPreview();
+                UpdateActiveTabRateDisplay();
+            };
+            _cmbSolNetwork.SelectedIndexChanged += (_, _) => _lblSolMyBal.Text = "Balance: -";
+
+            _cmbZklNetwork.SelectedIndexChanged += (_, _) => { _txtZklMyLock.Clear(); UpdateZklPreview(); };
+            _numZklSession.ValueChanged += (_, _) => { _txtZklMyLock.Clear(); UpdateZklPreview(); };
+            _txtZklAmount.TextChanged += (_, _) => UpdateZklPreview();
+            _btnZklReadLock.Click += async (_, _) => await ReadMyZklLockAsync();
+            _btnZklFetchInfo.Click += (_, _) => AppendLog($"[AZM INFO] Lock={_txtZklMyLock.Text.Trim()} (Session #{(uint)_numZklSession.Value})");
+            _btnZklSign.Click += async (_, _) => await RunZklSignFlowAsync();
+
+            // Live fee tier & dual-unit preview triggers
+            _cmbEvmFeeTier.SelectedIndexChanged += (_, _) => ApplySelectedEvmFeeTier();
+            _txtEvmValueEth.TextChanged += (_, _) => UpdateEvmDualPreview();
+            _txtEvmMaxFeeGwei.TextChanged += (_, _) => UpdateEvmDualPreview();
+            _txtEvmGasLimit.TextChanged += (_, _) => UpdateEvmDualPreview();
+
+            _cmbUtxoFeeTier.SelectedIndexChanged += (_, _) => RecalculateUtxoFeeBox();
+            _txtUtxoOutSat.TextChanged += (_, _) => RecalculateUtxoFeeBox();
+            _txtUtxoFeeSat.TextChanged += (_, _) => UpdateUtxoDualPreview();
+            _cmbUtxoIn1.SelectedIndexChanged += (_, _) => OnUtxoDropdownChanged(_cmbUtxoIn1);
+            _cmbUtxoIn2.SelectedIndexChanged += (_, _) => OnUtxoDropdownChanged(_cmbUtxoIn2);
+            _cmbUtxoIn3.SelectedIndexChanged += (_, _) => OnUtxoDropdownChanged(_cmbUtxoIn3);
+
+            _txtSolAmount.TextChanged += (_, _) => UpdateSolDualPreview();
+            _txtSolFeeLamports.TextChanged += (_, _) => UpdateSolDualPreview();
+
+            // My Wallet Info handlers
+            _btnEvmReadAddr.Click += async (_, _) => await ReadMyEvmAddressAsync();
+            _btnEvmFetchInfo.Click += async (_, _) => await FetchMyEvmInfoAsync();
+            _btnUtxoReadAddr.Click += async (_, _) => await ReadMyUtxoAddressAsync();
+            _btnUtxoFetchInfo.Click += async (_, _) => await FetchMyUtxoInfoAsync();
+            _btnGppReadAddr.Click += async (_, _) => await ReadMyGppAddressAsync();
+            _btnGppFetchInfo.Click += async (_, _) => await FetchMyGppInfoAsync();
+
+            _btnSolReadAddr.Click += async (_, _) => await ReadMySolAddressAsync();
+            _btnSolFetchInfo.Click += async (_, _) => await FetchMySolInfoAsync();
+
+            // Sign & Broadcast handlers
+            _btnEvmSign.Click += async (_, _) => await RunEvmSignFlowAsync();
+            _btnUtxoSign.Click += async (_, _) => await RunUtxoSignFlowAsync();
+            _btnGppSign.Click += async (_, _) => await RunGppSignFlowAsync();
+            _btnSolSign.Click += async (_, _) => await RunSolSignFlowAsync();
+
+            _btnEvmBroadcast.Click += async (_, _) => await BroadcastLastEvmAsync();
+            _btnUtxoBroadcast.Click += async (_, _) => await BroadcastLastUtxoAsync();
+            _btnGppBroadcast.Click += async (_, _) => await BroadcastLastGppAsync();
+            _btnSolBroadcast.Click += async (_, _) => await BroadcastLastSolAsync();
+
+            UpdateEvmDualPreview();
+            UpdateUtxoDualPreview();
+        }
+        private string GetActiveTabCoinTag()
+        {
+            return _tabs?.SelectedIndex switch
+            {
+                0 => _cmbEvmCoin.Text.Trim().ToLowerInvariant(),
+                1 => _cmbUtxoCoin.Text.Trim().ToLowerInvariant(),
+                2 => _cmbGppCoin.Text.Trim().ToLowerInvariant(),
+                3 => _cmbSolCoin.Text.Trim().ToLowerInvariant(),
+                4 => _cmbZklCoin.Text.Trim().ToLowerInvariant(),
+                _ => "sol"
+            };
+        }
+
+        private async Task RefreshActiveCoinRateAsync()
+        {
+            string coinTag = GetActiveTabCoinTag();
+            string source = _cmbExchange.Text;
+            _btnRefreshRate.Enabled = false;
+            try
+            {
+                if (_tabs.SelectedIndex == 3 && !string.Equals(coinTag, "sol", StringComparison.OrdinalIgnoreCase))
+                {
+                    var solQuote = await TallySafeBroadcaster.FetchCoinExchangeQuoteAsync("sol", source, AppendLog);
+                    _cachedQuotes["sol"] = solQuote;
+                    if (solQuote.PriceUsdt > 0m || solQuote.PriceUsdc > 0m)
+                    {
+                        AppendLog($"[EXCHANGE:{solQuote.Source}] SOL -> {solQuote.PriceUsdt:0.####} USDT | {solQuote.PriceUsdc:0.####} USDC (cached @ {solQuote.UpdatedAt:HH:mm:ss})");
+                    }
+                }
+
+                var quote = await TallySafeBroadcaster.FetchCoinExchangeQuoteAsync(coinTag, source, AppendLog);
+                _cachedQuotes[coinTag] = quote;
+
+                UpdateActiveTabRateDisplay();
+                if (quote.PriceUsdt <= 0m && quote.PriceUsdc <= 0m)
+                {
+                    AppendLog($"[EXCHANGE:{quote.Source}] {quote.Symbol} -> Not Found (0 USDT | 0 USDC)");
+                }
+                else
+                {
+                    string invTag = quote.Symbol.Equals("USDT", StringComparison.OrdinalIgnoreCase) ? " (inv)" : "";
+                    AppendLog($"[EXCHANGE:{quote.Source}] {quote.Symbol} -> {quote.PriceUsdt:0.####} USDT | {quote.PriceUsdc:0.####} USDC{invTag} (cached @ {quote.UpdatedAt:HH:mm:ss})");
+                }
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"[EXCHANGE ERR] {ex.Message}");
+            }
+            finally
+            {
+                _btnRefreshRate.Enabled = true;
+            }
+        }
+        private void UpdateActiveTabRateDisplay()
+        {
+            if (_lblSolRateInfo == null) return;
+            string solCoinTag = _cmbSolCoin.Text.Trim().ToLowerInvariant();
+            string sym = solCoinTag.ToUpperInvariant();
+
+            if (_cachedQuotes.TryGetValue(solCoinTag, out var q) && (q.PriceUsdt > 0m || q.PriceUsdc > 0m))
+            {
+                _lblSolRateInfo.Text = $"1 {sym} = {q.PriceUsdt:0.####} USDT | {q.PriceUsdc:0.####} USDC ({q.Source} {q.UpdatedAt:HH:mm})";
+            }
+            else
+            {
+                _lblSolRateInfo.Text = $"Rate ({sym}): Click [Fetch] for USDT / USDC";
+            }
+        }
+        private void ApplySelectedEvmFeeTier()
+        {
+            if (_lastEvmFees == null) return;
+            var (maxF, prioF) = _cmbEvmFeeTier.SelectedIndex switch
+            {
+                0 => (_lastEvmFees.EcoMaxFee, _lastEvmFees.EcoPrioFee),
+                2 => (_lastEvmFees.PriMaxFee, _lastEvmFees.PriPrioFee),
+                _ => (_lastEvmFees.StdMaxFee, _lastEvmFees.StdPrioFee)
+            };
+            _txtEvmMaxFeeGwei.Text = ((ulong)Math.Ceiling(maxF)).ToString();
+            _txtEvmMaxPrioGwei.Text = ((ulong)Math.Ceiling(prioF)).ToString();
+            UpdateEvmDualPreview();
+        }
+        private static bool TryParseCoinToSat(string text, out ulong sat)
+        {
+            sat = 0;
+            if (!decimal.TryParse(text.Trim(), NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, CultureInfo.InvariantCulture, out decimal coinVal))
+                return false;
+            if (coinVal < 0m) return false;
+
+            decimal scaled = coinVal * 100_000_000m;
+            if (scaled != decimal.Truncate(scaled) || scaled > ulong.MaxValue)
+                return false;
+
+            sat = (ulong)scaled;
+            return true;
+        }
+
+        private void UpdateEvmDualPreview()
+        {
+            if (_lblEvmDualSummary == null) return;
+            string coin = _cmbEvmCoin.Text.ToUpperInvariant();
+
+            if (!decimal.TryParse(_txtEvmValueEth.Text.Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out decimal valCoin))
+                valCoin = 0m;
+            if (!ulong.TryParse(_txtEvmMaxFeeGwei.Text.Trim(), out ulong maxFeeGwei))
+                maxFeeGwei = 0;
+            if (!ulong.TryParse(_txtEvmGasLimit.Text.Trim(), out ulong gasLimit))
+                gasLimit = 21000;
+
+            BigInteger valWei = new(valCoin * 1_000_000_000_000_000_000m);
+            BigInteger totalFeeGwei = (BigInteger)maxFeeGwei * gasLimit;
+            BigInteger totalFeeWei = totalFeeGwei * 1_000_000_000;
+            decimal feeCoin = (decimal)totalFeeWei / 1_000_000_000_000_000_000m;
+            string warn = (valCoin > 0m && feeCoin > valCoin) ? " [!]" : "";
+
+            _lblEvmDualSummary.Text =
+                $"OLED -> Amt: {valCoin:0.00000000} {coin} ({valWei:N0} wei) | Fee: {feeCoin:0.00000000} {coin} ({maxFeeGwei}g × {gasLimit:N0} = {totalFeeGwei:N0} Gwei){warn}";
+        }
+        private void UpdateUtxoDualPreview()
+        {
+            if (_lblUtxoDualSummary == null) return;
+            string coin = _cmbUtxoCoin.Text.ToUpperInvariant();
+
+            TryParseCoinToSat(_txtUtxoOutSat.Text, out ulong outSat);
+            TryParseCoinToSat(_txtUtxoFeeSat.Text, out ulong feeSat);
+
+            ulong totalIn = 0;
+            foreach (var u in GetSelectedUtxos()) totalIn += u.ValueSat;
+
+            ulong changeSat = totalIn >= (outSat + feeSat) ? (totalIn - outSat - feeSat) : 0;
+            bool dustBurned = (totalIn > 0 && changeSat > 0 && changeSat < 546);
+            ulong effectiveFee = dustBurned ? (feeSat + changeSat) : feeSat;
+
+            decimal outCoin = (decimal)outSat / 100_000_000m;
+            decimal feeCoin = (decimal)effectiveFee / 100_000_000m;
+            string warn = (dustBurned || (outSat > 0 && effectiveFee > outSat)) ? " [!]" : "";
+
+            _lblUtxoDualSummary.Text =
+                $"OLED -> Amt: {outCoin:0.00000000} {coin} ({outSat:N0} sat) | Fee: {feeCoin:0.00000000} {coin} ({effectiveFee:N0} sat){warn}";
+        }
+        private void UpdateSolDualPreview(decimal? overrideAmt = null)
+        {
+            if (_lblSolDualSummary == null) return;
+            string tag = _cmbSolCoin.Text.Trim().ToLowerInvariant();
+            bool isSpl = TxBuilderSol.TryGetSplToken(tag, out var splToken);
+
+            decimal amtVal;
+            if (overrideAmt.HasValue)
+            {
+                amtVal = overrideAmt.Value;
+            }
+            else if (!decimal.TryParse(_txtSolAmount.Text.Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out amtVal) || amtVal < 0m)
+            {
+                amtVal = 0m;
+            }
+
+            if (!ulong.TryParse(_txtSolFeeLamports.Text.Trim(), out ulong feeLamports))
+                feeLamports = 5000;
+
+            decimal feeSol = (decimal)feeLamports / 1_000_000_000m;
+
+            if (isSpl)
+            {
+                decimal scale = 1m;
+                for (int i = 0; i < splToken.Decimals; i++) scale *= 10m;
+                ulong rawUnits = (ulong)Math.Round(amtVal * scale);
+                string ataFlag = (feeLamports >= TxBuilderSol.AtaRentLamports) ? " @" : "";
+
+                _lblSolDualSummary.Text =
+                    $"OLED -> Amt: {amtVal:0.000000} {splToken.Label} ({rawUnits:N0} units) | Fee: {feeSol:0.00000000} SOL ({feeLamports:N0} lamports){ataFlag}";
+            }
+            else
+            {
+                ulong lamports = (ulong)Math.Round(amtVal * 1_000_000_000m);
+                string warn = (lamports > 0 && feeLamports > lamports) ? " [!]" : "";
+
+                _lblSolDualSummary.Text =
+                    $"OLED -> Amt: {amtVal:0.00000000} SOL ({lamports:N0} lamports) | Fee: {feeSol:0.00000000} SOL ({feeLamports:N0} lamports){warn}";
+            }
+        }
+        private void RecalculateUtxoFeeBox()
+        {
+            if (_lastUtxoFees == null)
+            {
+                UpdateUtxoDualPreview();
+                return;
+            }
+            ulong rate = _cmbUtxoFeeTier.SelectedIndex switch
+            {
+                0 => _lastUtxoFees.Economy,
+                2 => _lastUtxoFees.Priority,
+                _ => _lastUtxoFees.Standard
+            };
+
+            var selected = GetSelectedUtxos();
+            int inCount = Math.Max(1, selected.Count);
+            ulong totalIn = 0;
+            foreach (var u in selected) totalIn += u.ValueSat;
+
+            TryParseCoinToSat(_txtUtxoOutSat.Text, out ulong outSat);
+
+            var (feeSat, vBytes, hasChange) = TallySafeBroadcaster.CalculateUtxoFee(inCount, totalIn, outSat, rate);
+            _txtUtxoFeeSat.Text = ((decimal)feeSat / 100_000_000m).ToString("0.00000000", CultureInfo.InvariantCulture);
+            _lblUtxoFeeInfo.Text = $"{selected.Count} in · {rate} sat/vB · {vBytes}vB ({(hasChange ? "2 out" : "1 out")})";
+            UpdateUtxoDualPreview();
+        }
+        private void UpdateEvmChainPreset()
+        {
+            bool test = _cmbEvmNetwork.SelectedIndex == 1;
+            string coin = _cmbEvmCoin.Text;
+            _txtEvmChainId.Text = (coin, test) switch
+            {
+                ("eth", false) => "1",
+                ("eth", true) => "11155111", // Sepolia
+                ("bnb", false) => "56",
+                ("bnb", true) => "97",       // BSC Testnet
+                ("etc", false) => "61",       // Ethereum Classic Mainnet
+                ("etc", true) => "63",       // Mordor Testnet
+                _ => "1"
+            };
+        }
+        private void UpdateUtxoPreset()
+        {
+            bool test = _cmbUtxoNetwork.SelectedIndex == 1;
+            string coin = _cmbUtxoCoin.Text;
+            _txtUtxoTo.Text = (coin, test) switch
+            {
+                ("btc", false) => "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+                ("btc", true) => "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx",
+                ("ltc", false) => "ltc1qw508d6qejxtdg4y5r3zarvary0c5xw7kgmn4n9",
+                ("ltc", true) => "tltc1qw508d6qejxtdg4y5r3zarvary0c5xw7k0x3y9m",
+                _ => ""
+            };
+        }
+        private void UpdateGppPreset()
+        {
+            bool isTest = _cmbGppNetwork.SelectedIndex == 1;
+
+            _cmbGppGraphFrom.Items.Clear();
+            _cmbGppGraphTo.Items.Clear();
+
+            if (isTest)
+            {
+                _cmbGppGraphFrom.Items.Add("gpp_test.mixoftix.net");
+                _cmbGppGraphTo.Items.Add("gpp_test.mixoftix.net");
+            }
+            else
+            {
+                object[] mainnetGraphs = { "gpp_mars.mixoftix.net", "gpp_venus.mixoftix.net", "gpp_pluto.mixoftix.net" };
+                _cmbGppGraphFrom.Items.AddRange(mainnetGraphs);
+                _cmbGppGraphTo.Items.AddRange(mainnetGraphs);
+            }
+
+            _cmbGppGraphFrom.SelectedIndex = 0;
+            _cmbGppGraphTo.SelectedIndex = 0;
+
+            string addr = _txtGppWalletTo.Text.Trim();
+            if (!TxBuilderGpp.ValidateWalletAddress(addr, isTest))
+            {
+                if (isTest && TxBuilderGpp.ValidateWalletAddress(addr, isTestnet: false))
+                    _txtGppWalletTo.Text = "t" + addr;
+                else if (!isTest && TxBuilderGpp.ValidateWalletAddress(addr, isTestnet: true))
+                    _txtGppWalletTo.Text = addr[1..];
+                else
+                    _txtGppWalletTo.Text = TxBuilderGpp.BuildValidDemoRecipientAddress(isTest);
+            }
+        }
+        private async Task<string> FetchPubKeyAsync(string curveTag)
+        {
+            string resp = await _client.SendAndWaitAsync($"pubkey~{curveTag}#");
+            var (cmd, tag, payload) = TallySafeSerialClient.ParseFrame(resp);
+            if (cmd != "pubkey" || payload.StartsWith("err"))
+                throw new InvalidOperationException($"Failed to read {curveTag} pubkey: {resp}");
+            return payload;
+        }
+
+
+        // =====================================================================
+        // MY WALLET INFO HANDLERS (DERIVE ADDRESS & FETCH LIVE ACCOUNT INFO)
+        // =====================================================================
+        // =====================================================================
+        // MY WALLET INFO HANDLERS (DERIVE ADDRESS & FETCH LIVE ACCOUNT INFO)
+        // =====================================================================
+        private async Task<string> ReadMyEvmAddressAsync()
+        {
+            try
+            {
+                bool isTest = _cmbEvmNetwork.SelectedIndex == 1;
+                string coin = _cmbEvmCoin.Text.Trim().ToLowerInvariant();
+                string path = $"secp256k1|{coin}|base58|{(isTest ? "testnet" : "mainnet")}|{CurrentAccountIndex}";
+                string pubHex = await FetchPubKeyAsync(path);
+                string addr = TallySafeCrypto.K1_DeriveEthereumAddress(TallySafeCrypto.HexToBytes(pubHex));
+                _txtEvmMyAddr.Text = addr;
+                AppendLog($"[EVM WALLET #{CurrentAccountIndex}] ({path}) -> {addr}");
+                return addr;
+            }
+            catch (Exception ex) { AppendLog($"[EVM WALLET ERR] {ex.Message}"); return ""; }
+        }
+        private async Task<string> ReadMyUtxoAddressAsync()
+        {
+            try
+            {
+                bool isTest = _cmbUtxoNetwork.SelectedIndex == 1;
+                string coin = _cmbUtxoCoin.Text.Trim().ToLowerInvariant();
+                string path = $"secp256k1|{coin}|segwit|{(isTest ? "testnet" : "mainnet")}|{CurrentAccountIndex}";
+                string pubHex = await FetchPubKeyAsync(path);
+                byte[] compPub33 = TallySafeCrypto.HexToBytes(pubHex);
+                byte[] pkh20 = TallySafeCrypto.Hash160(compPub33);
+                string hrp = (coin, isTest) switch
+                {
+                    ("btc", false) => "bc",
+                    ("btc", true) => "tb",
+                    ("ltc", false) => "ltc",
+                    ("ltc", true) => "tltc",
+                    _ => "bc"
+                };
+                string addr = TallySafeCrypto.EncodeSegWitAddress(hrp, pkh20);
+                _txtUtxoMyAddr.Text = addr;
+                AppendLog($"[UTXO WALLET #{CurrentAccountIndex}] ({path}) -> {addr}");
+                return addr;
+            }
+            catch (Exception ex) { AppendLog($"[UTXO WALLET ERR] {ex.Message}"); return ""; }
+        }
+        private async Task<string> ReadMyGppAddressAsync()
+        {
+            try
+            {
+                bool isTest = _cmbGppNetwork.SelectedIndex == 1;
+                string coin = _cmbGppCoin.Text.Trim().ToLowerInvariant();
+                string path = $"secp256r1|{coin}|base58|{(isTest ? "testnet" : "mainnet")}|{CurrentAccountIndex}";
+                string pubHex = await FetchPubKeyAsync(path);
+                var (addr, pubB58) = TxBuilderGpp.DeriveTallyBoxIdentity(TallySafeCrypto.HexToBytes(pubHex), isTest);
+                _txtGppMyAddr.Text = addr;
+                AppendLog($"[GPP WALLET #{CurrentAccountIndex}] ({path}) -> {addr} (PubKeyB58: {pubB58})");
+                return addr;
+            }
+            catch (Exception ex) { AppendLog($"[GPP WALLET ERR] {ex.Message}"); return ""; }
+        }
+        private async Task<string> ReadMySolAddressAsync()
+        {
+            try
+            {
+                bool isTest = _cmbSolNetwork.SelectedIndex == 1;
+                string tag = _cmbSolCoin.Text.Trim().ToLowerInvariant();
+                string net = isTest ? "testnet" : "mainnet";
+                string path = tag == "sol"
+                    ? $"ed25519|sol|base58|{net}|{CurrentAccountIndex}"
+                    : $"ed25519|sol|base58|{net}|{CurrentAccountIndex}|{tag}";
+                string pubHex = await FetchPubKeyAsync(path);
+                string addr = TxBuilderSol.Base58Encode(TallySafeCrypto.HexToBytes(pubHex));
+                _txtSolMyAddr.Text = addr;
+                AppendLog($"[SOL WALLET #{CurrentAccountIndex}] ({path}) -> {addr}");
+                return addr;
+            }
+            catch (Exception ex) { AppendLog($"[SOL WALLET ERR] {ex.Message}"); return ""; }
+        }
+
+        private async Task FetchMyEvmInfoAsync()
+        {
+            string coinUpper = _cmbEvmCoin.Text.ToUpperInvariant();
+            bool isTest = _cmbEvmNetwork.SelectedIndex == 1;
+            string netLabel = isTest ? "Testnet" : "Mainnet";
+
+            string addr = _txtEvmMyAddr.Text.Trim();
+            if (string.IsNullOrEmpty(addr))
+            {
+                if (!_client.IsOpen) { AppendLog($"[{coinUpper} {netLabel}] Paste an address or connect TallySafe first."); return; }
+                addr = await ReadMyEvmAddressAsync();
+                if (string.IsNullOrEmpty(addr)) return;
+            }
+
+            _btnEvmFetchInfo.Enabled = false;
+            try
+            {
+                var (nonce, bal, fees) = await TallySafeBroadcaster.FetchEvmAccountAndFeesAsync(_cmbEvmCoin.Text, isTest, addr);
+                _lastEvmFees = fees;
+                _txtEvmNonce.Text = nonce.ToString();
+
+                BigInteger balWei = new(bal * 1_000_000_000_000_000_000m);
+                _lblEvmMyBal.Text = $"{bal:0.00000000} {coinUpper} ({balWei:N0} wei)";
+
+                ApplySelectedEvmFeeTier();
+                AppendLog($"[{coinUpper} {netLabel} INFO] {addr} -> Nonce: {nonce}, Balance: {bal:0.00000000} {coinUpper} ({balWei} wei) | Live Gas: Eco={fees.EcoMaxFee}g, Std={fees.StdMaxFee}g, Fast={fees.PriMaxFee}g");
+            }
+            catch (Exception ex) { AppendLog($"[{coinUpper} {netLabel} ERR] {ex.Message}"); }
+            finally { _btnEvmFetchInfo.Enabled = true; }
+        }
+        private async Task FetchMyUtxoInfoAsync()
+        {
+            string addr = string.IsNullOrWhiteSpace(_txtUtxoMyAddr.Text) ? await ReadMyUtxoAddressAsync() : _txtUtxoMyAddr.Text.Trim();
+            if (string.IsNullOrEmpty(addr)) return;
+
+            _btnUtxoFetchInfo.Enabled = false;
+            try
+            {
+                string coinUpper = _cmbUtxoCoin.Text.ToUpperInvariant();
+                bool isTest = _cmbUtxoNetwork.SelectedIndex == 1;
+                var (allUtxos, totalAllSat, fees) = await TallySafeBroadcaster.FetchUtxosAndFeesAsync(_cmbUtxoCoin.Text, isTest, addr);
+                _lastUtxoFees = fees;
+
+                decimal totalCoin = (decimal)totalAllSat / 100_000_000m;
+                _lblUtxoMyBal.Text = $"{totalCoin:0.00000000} {coinUpper} ({totalAllSat:N0} sat · {allUtxos.Count} UTXO)";
+
+                AppendLog($"[UTXO INFO] {addr} -> Total Unspent: {totalCoin:0.00000000} {coinUpper} ({totalAllSat} sat) across {allUtxos.Count} UTXO(s) | Live Rates: Eco={fees.Economy}, Std={fees.Standard}, Fast={fees.Priority} sat/vB");
+                for (int i = 0; i < allUtxos.Count; i++)
+                {
+                    var u = allUtxos[i];
+                    AppendLog($"   UTXO #{i + 1}: {u.TxId}:{u.Vout} -> {u.ValueSat} sat [{(u.Confirmed ? "Confirmed" : "Mempool")}]");
+                }
+
+                PopulateUtxoDropdowns(allUtxos);
+                RecalculateUtxoFeeBox();
+
+                if (allUtxos.Count == 0)
+                {
+                    AppendLog($"[UTXO INFO] No UTXOs found for {addr}. Claim testnet coins from a faucet first.");
+                }
+            }
+            catch (Exception ex) { AppendLog($"[UTXO FETCH ERR] {ex.Message}"); }
+            finally { _btnUtxoFetchInfo.Enabled = true; }
+        }
+        private async Task FetchMyGppInfoAsync()
+        {
+            string addr = string.IsNullOrWhiteSpace(_txtGppMyAddr.Text) ? await ReadMyGppAddressAsync() : _txtGppMyAddr.Text.Trim();
+            if (string.IsNullOrEmpty(addr)) return;
+
+            _btnGppFetchInfo.Enabled = false;
+            try
+            {
+                string bal = await TallySafeBroadcaster.FetchGppBalanceAsync(_cmbGppGraphFrom.Text, addr, _cmbGppCoin.Text.ToUpperInvariant());
+                _lblGppMyBal.Text = $"{bal} {_cmbGppCoin.Text.ToUpperInvariant()}";
+                AppendLog($"[GPP INFO] {addr} on {_cmbGppGraphFrom.Text} -> Balance: {bal} {_cmbGppCoin.Text.ToUpperInvariant()}");
+            }
+            catch (Exception ex) { AppendLog($"[GPP FETCH ERR] {ex.Message}"); }
+            finally { _btnGppFetchInfo.Enabled = true; }
+        }
+        private async Task FetchMySolInfoAsync()
+        {
+            string addr = string.IsNullOrWhiteSpace(_txtSolMyAddr.Text) ? await ReadMySolAddressAsync() : _txtSolMyAddr.Text.Trim();
+            if (string.IsNullOrEmpty(addr)) return;
+
+            _btnSolFetchInfo.Enabled = false;
+            try
+            {
+                bool isTest = _cmbSolNetwork.SelectedIndex == 1;
+                string netLabel = isTest ? "Testnet" : "Mainnet";
+                string tag = _cmbSolCoin.Text.Trim().ToLowerInvariant();
+
+                var (lamports, blockhash) = await TallySafeBroadcaster.FetchSolAccountAndBlockhashAsync(isTest, addr);
+                decimal sol = (decimal)lamports / 1_000_000_000m;
+                _txtSolBlockhash.Text = blockhash;
+
+                if (TxBuilderSol.TryGetSplToken(tag, out var splToken))
+                {
+                    string mintB58 = isTest ? splToken.DevnetMintBase58 : splToken.MainnetMintBase58;
+                    string srcAta = TxBuilderSol.DeriveAtaAddressBase58(addr, mintB58);
+                    var (exists, rawUnits, uiStr) = await TallySafeBroadcaster.FetchSolSplTokenBalanceAsync(isTest, srcAta);
+
+                    _lblSolMyBal.Text = $"{uiStr} {splToken.Label} | {sol:0.00000000} SOL";
+                    AppendLog($"[SOL {netLabel} INFO] {addr} -> {splToken.Label} ATA: {srcAta} ({(exists ? $"{uiStr} {splToken.Label} / {rawUnits} units" : "Not Initialized")}) | Native: {sol:0.00000000} SOL | Blockhash: {blockhash}");
+                }
+                else
+                {
+                    _lblSolMyBal.Text = $"{sol:0.00000000} SOL ({lamports:N0} lamports)";
+                    AppendLog($"[SOL {netLabel} INFO] {addr} -> Balance: {sol:0.00000000} SOL ({lamports} lamports) | Blockhash: {blockhash}");
+                }
+            }
+            catch (Exception ex) { AppendLog($"[SOL FETCH ERR] {ex.Message}"); }
+            finally { _btnSolFetchInfo.Enabled = true; }
+        }
+
+        // =====================================================================
+        // SIGN & BROADCAST FLOWS (EVM)
+        // =====================================================================
+        private async Task RunEvmSignFlowAsync()
+        {
+            try
+            {
+                bool isTest = _cmbEvmNetwork.SelectedIndex == 1;
+                string coinUpper = _cmbEvmCoin.Text.ToUpperInvariant();
+                decimal ethVal = decimal.Parse(_txtEvmValueEth.Text, CultureInfo.InvariantCulture);
+                BigInteger valueWei = new(ethVal * 1_000_000_000_000_000_000m);
+                BigInteger maxFeeWei = BigInteger.Parse(_txtEvmMaxFeeGwei.Text) * 1_000_000_000;
+                BigInteger maxPrioWei = BigInteger.Parse(_txtEvmMaxPrioGwei.Text) * 1_000_000_000;
+                BigInteger gasLimit = BigInteger.Parse(_txtEvmGasLimit.Text);
+
+                TxRequestEvm req = new()
+                {
+                    CoinTag = _cmbEvmCoin.Text,
+                    IsTestnet = isTest,
+                    AccountIndex = CurrentAccountIndex,
+                    ChainId = BigInteger.Parse(_txtEvmChainId.Text),
+                    Nonce = BigInteger.Parse(_txtEvmNonce.Text),
+                    ToAddress = _txtEvmTo.Text.Trim(),
+                    ValueWei = valueWei,
+                    MaxFeePerGasWei = maxFeeWei,
+                    MaxPriorityFeePerGasWei = maxPrioWei,
+                    GasLimit = gasLimit
+                };
+
+                string pubHex = await FetchPubKeyAsync(req.GetCurvePath());
+                string waitResp = await _client.SendAndWaitAsync(req.ToWireFrame());
+                AppendLog($"[EVM] Device state: {waitResp} -> Approve on TallySafe OLED [ACP]...");
+
+                string sigFrame = await _client.WaitForUserApprovalAsync();
+                var (_, _, sigB64) = TallySafeSerialClient.ParseFrame(sigFrame);
+                if (sigB64.Equals("rejected", StringComparison.OrdinalIgnoreCase) || sigB64.StartsWith("err", StringComparison.OrdinalIgnoreCase))
+                {
+                    AppendLog($"[EVM] Device returned: {sigB64}");
+                    return;
+                }
+
+                SignedResultEvm res = TxBuilderEvm.VerifyAndAssembleSignedTx(req, pubHex, sigB64);
+                _txtEvmMyAddr.Text = res.SenderAddress;
+
+                BigInteger worstFeeWei = maxFeeWei * gasLimit;
+                decimal worstFeeCoin = (decimal)worstFeeWei / 1_000_000_000_000_000_000m;
+                _lastEvmVerifySummary =
+                    $"To={req.ToAddress} | Amt={ethVal:0.00000000} {coinUpper} ({valueWei} wei) | MaxFee={worstFeeCoin:0.00000000} {coinUpper} ({worstFeeWei} wei)";
+
+                AppendLog("================ EVM VERIFIED OK ================");
+                AppendLog($"Sender   : {res.SenderAddress}");
+                AppendLog($"Check    : {_lastEvmVerifySummary}");
+                AppendLog($"Sighash  : {res.SighashHex}");
+                AppendLog($"yParity v: {res.YParity}");
+                AppendLog($"TxHash   : {res.TxHashHex}");
+                AppendLog($"RAW TX   : {res.RawSignedTxHex}");
+                AppendLog("=================================================");
+
+                _lastEvmRawTxHex = res.RawSignedTxHex;
+                _btnEvmBroadcast.Enabled = true;
+            }
+            catch (Exception ex) { AppendLog($"[EVM ERR] {ex.Message}"); }
+        }
+        private async Task RunUtxoSignFlowAsync()
+        {
+            try
+            {
+                var selectedUtxos = GetSelectedUtxos();
+                if (selectedUtxos.Count == 0)
+                {
+                    AppendLog("[UTXO ERR] Select at least 1 unspent UTXO from In 1 / In 2 / In 3 first.");
+                    return;
+                }
+
+                if (!TryParseCoinToSat(_txtUtxoOutSat.Text, out ulong outSat) || outSat == 0)
+                {
+                    AppendLog("[UTXO ERR] Invalid Send amount (enter up to 8 decimal places, e.g., 0.00030000).");
+                    return;
+                }
+
+                if (!TryParseCoinToSat(_txtUtxoFeeSat.Text, out ulong feeSat) || feeSat == 0)
+                {
+                    AppendLog("[UTXO ERR] Invalid Fee amount (enter up to 8 decimal places, e.g., 0.00000141).");
+                    return;
+                }
+
+                string coinUpper = _cmbUtxoCoin.Text.ToUpperInvariant();
+                ulong totalIn = 0;
+                List<TxInputUtxo> inputs = new();
+
+                foreach (var u in selectedUtxos)
+                {
+                    totalIn += u.ValueSat;
+                    inputs.Add(new TxInputUtxo
+                    {
+                        TxIdHex = u.TxId,
+                        Vout = u.Vout,
+                        AmountSat = u.ValueSat
+                    });
+                }
+
+                if (totalIn < outSat + feeSat)
+                {
+                    AppendLog($"[UTXO ERR] Selected inputs ({totalIn} sat) are less than Send ({outSat}) + Fee ({feeSat}) = {outSat + feeSat} sat.");
+                    return;
+                }
+
+                TxRequestUtxo req = new()
+                {
+                    CoinTag = _cmbUtxoCoin.Text,
+                    IsTestnet = _cmbUtxoNetwork.SelectedIndex == 1,
+                    AccountIndex = CurrentAccountIndex,
+                    Inputs = inputs,
+                    ToAddress = _txtUtxoTo.Text.Trim(),
+                    OutSat = outSat,
+                    FeeSat = feeSat
+                };
+
+                string pubHex = await FetchPubKeyAsync(req.GetCurvePath());
+                string waitResp = await _client.SendAndWaitAsync(req.ToWireFrame(isAcousticTonChannel: false));
+                AppendLog($"[UTXO] Device state: {waitResp} -> Approve on TallySafe OLED [ACP]...");
+
+                string sigFrame = await _client.WaitForUserApprovalAsync();
+                var (_, _, sigB64Csv) = TallySafeSerialClient.ParseFrame(sigFrame);
+                if (sigB64Csv.Equals("rejected", StringComparison.OrdinalIgnoreCase) || sigB64Csv.StartsWith("err", StringComparison.OrdinalIgnoreCase))
+                {
+                    AppendLog($"[UTXO] Device returned: {sigB64Csv}");
+                    return;
+                }
+
+                SignedResultUtxo res = TxBuilderUtxo.VerifyAndAssembleSignedTx(req, pubHex, sigB64Csv);
+                _txtUtxoMyAddr.Text = res.SelfAddress;
+
+                ulong effectiveFeeSat = totalIn - outSat - res.ChangeSat;
+                decimal outCoin = (decimal)outSat / 100_000_000m;
+                decimal feeCoin = (decimal)effectiveFeeSat / 100_000_000m;
+                decimal chgCoin = (decimal)res.ChangeSat / 100_000_000m;
+
+                _lastUtxoVerifySummary =
+                    $"To={req.ToAddress} | Amt={outCoin:0.00000000} {coinUpper} ({outSat} sat) | EffFee={feeCoin:0.00000000} {coinUpper} ({effectiveFeeSat} sat) | Change={chgCoin:0.00000000} {coinUpper} ({res.ChangeSat} sat)";
+
+                AppendLog("================ UTXO VERIFIED OK ================");
+                AppendLog($"Self Addr : {res.SelfAddress}");
+                AppendLog($"Check     : {_lastUtxoVerifySummary}");
+                AppendLog($"TxId      : {res.TxIdHex}");
+                AppendLog($"RAW TX    : {res.RawSignedTxHex}");
+                AppendLog("==================================================");
+
+                _lastUtxoRawTxHex = res.RawSignedTxHex;
+                _btnUtxoBroadcast.Enabled = true;
+            }
+            catch (Exception ex) { AppendLog($"[UTXO ERR] {ex.Message}"); }
+        }
+        private async Task RunGppSignFlowAsync()
+        {
+            try
+            {
+                bool isTest = _cmbGppNetwork.SelectedIndex == 1;
+                TxRequestGpp req = new()
+                {
+                    CoinTag = _cmbGppCoin.Text,
+                    IsTestnet = isTest,
+                    AccountIndex = CurrentAccountIndex,
+                    GraphFrom = _cmbGppGraphFrom.Text.Trim(),
+                    GraphTo = _cmbGppGraphTo.Text.Trim(),
+                    WalletTo = _txtGppWalletTo.Text.Trim(),
+                    Amount = decimal.Parse(_txtGppAmount.Text, CultureInfo.InvariantCulture),
+                    OrderId = _txtGppOrderId.Text.Trim()
+                };
+
+                string pubHex = await FetchPubKeyAsync(req.GetCurvePath());
+                string waitResp = await _client.SendAndWaitAsync(req.ToWireFrame());
+                AppendLog($"[GPP] Device state: {waitResp} -> Approve on TallySafe OLED [ACP]...");
+
+                string sigFrame = await _client.WaitForUserApprovalAsync();
+                var (_, _, sigB64) = TallySafeSerialClient.ParseFrame(sigFrame);
+                if (sigB64.Equals("rejected", StringComparison.OrdinalIgnoreCase) || sigB64.StartsWith("err", StringComparison.OrdinalIgnoreCase))
+                {
+                    AppendLog($"[GPP] Device returned: {sigB64}");
+                    return;
+                }
+
+                SignedResultGpp res = TxBuilderGpp.VerifyAndAssembleSignedTx(req, pubHex, sigB64);
+                _txtGppMyAddr.Text = res.SenderAddress;
+                AppendLog("================ GPP VERIFIED OK =================");
+                AppendLog($"Sender   : {res.SenderAddress}");
+                AppendLog($"PubKeyB58: {res.PublicKeyB58Compressed}");
+                AppendLog($"Sighash  : {res.SighashHex}");
+                AppendLog($"ORDER CSV: {res.BroadcastOrderCsv}");
+                AppendLog("==================================================");
+
+                _lastGppOrderCsv = res.BroadcastOrderCsv;
+                _btnGppBroadcast.Enabled = true;
+            }
+            catch (Exception ex) { AppendLog($"[GPP ERR] {ex.Message}"); }
+        }
+        private async Task RunSolSignFlowAsync()
+        {
+            _btnSolSign.Enabled = false;
+            try
+            {
+                bool isTest = _cmbSolNetwork.SelectedIndex == 1;
+                string netLabel = isTest ? "Testnet" : "Mainnet";
+                string tag = _cmbSolCoin.Text.Trim().ToLowerInvariant();
+                string sym = tag.ToUpperInvariant();
+                bool isSpl = TxBuilderSol.TryGetSplToken(tag, out var splToken);
+
+                string net = isTest ? "testnet" : "mainnet";
+                string pubPath = tag == "sol"
+                    ? $"ed25519|sol|base58|{net}|{CurrentAccountIndex}"
+                    : $"ed25519|sol|base58|{net}|{CurrentAccountIndex}|{tag}";
+
+                AppendLog($"[{sym} STEP 1/5] Reading Ed25519 public key ({pubPath})...");
+                string pubHex = await FetchPubKeyAsync(pubPath);
+                string myAddr = TxBuilderSol.Base58Encode(TallySafeCrypto.HexToBytes(pubHex));
+                _txtSolMyAddr.Text = myAddr;
+
+                string toAddr = _txtSolTo.Text.Trim();
+                decimal amtVal = decimal.Parse(_txtSolAmount.Text.Trim(), CultureInfo.InvariantCulture);
+                ulong feeLamports = ulong.Parse(_txtSolFeeLamports.Text.Trim());
+                ulong rawAmount;
+
+                if (isSpl)
+                {
+                    string mintB58 = isTest ? splToken.DevnetMintBase58 : splToken.MainnetMintBase58;
+                    string dstAta = TxBuilderSol.DeriveAtaAddressBase58(toAddr, mintB58);
+
+                    AppendLog($"[{sym} STEP 2/5] Checking recipient {sym} ATA ({dstAta}) on {netLabel}...");
+                    var (dstExists, _, _) = await TallySafeBroadcaster.FetchSolSplTokenBalanceAsync(isTest, dstAta);
+
+                    if (dstExists)
+                    {
+                        AppendLog($"[{sym} STEP 2/5] Recipient ATA is active -> Standard 5,000-lamport transfer.");
+                        if (feeLamports >= TxBuilderSol.AtaRentLamports)
+                        {
+                            feeLamports = 5000UL;
+                            _txtSolFeeLamports.Text = "5000";
+                            UpdateSolDualPreview();
+                        }
+                    }
+                    else
+                    {
+                        if (!_cachedQuotes.TryGetValue("sol", out var solQuote) || solQuote.PriceUsdt <= 0m)
+                        {
+                            AppendLog($"[{sym} ERR] Brand-new recipient wallet requires an active SOL exchange rate to calculate ATA activation deduction. Click [Fetch] first.");
+                            return;
+                        }
+
+                        decimal solRate = (tag == "usdc" && solQuote.PriceUsdc > 0m) ? solQuote.PriceUsdc : solQuote.PriceUsdt;
+                        if (solRate <= 0m)
+                        {
+                            AppendLog($"[{sym} ERR] Invalid cached SOL/{sym} exchange rate (0). Click [Fetch] first.");
+                            return;
+                        }
+
+                        decimal rentSol = (decimal)TxBuilderSol.AtaRentLamports / 1_000_000_000m;
+                        decimal deductToken = Math.Round(rentSol * solRate, splToken.Decimals);
+                        ulong newFeeLamports = 5000UL + TxBuilderSol.AtaRentLamports;
+
+                        AppendLog($"[{sym} STEP 2/5] Brand-new recipient wallet detected (ATA not initialized). Waiting for user confirmation...");
+
+                        if (amtVal <= deductToken)
+                        {
+                            AppendLog($"[{sym} ERR] Transfer amount ({amtVal:0.000000} {sym}) is too small to cover ~{deductToken:0.000000} {sym} ({rentSol:0.00000000} SOL) activation cost.");
+                            return;
+                        }
+
+                        var choice = MessageBox.Show(
+                            $"Recipient {sym} wallet is not activated yet.\n\n" +
+                            $"Deduct ~{deductToken:0.000000} {sym} ({rentSol:0.00000000} SOL) for activation?\n" +
+                            $"  • Net Send: {(amtVal - deductToken):0.000000} {sym}\n" +
+                            $"  • Total Fee: {((decimal)newFeeLamports / 1_000_000_000m):0.00000000} SOL (@)",
+                            $"{sym} Activation Required",
+                            MessageBoxButtons.YesNo,
+                            MessageBoxIcon.Warning);
+
+                        if (choice != DialogResult.Yes)
+                        {
+                            AppendLog($"[{sym}] Cancelled by user (recipient ATA not initialized).");
+                            return;
+                        }
+
+                        amtVal -= deductToken;
+                        feeLamports = newFeeLamports;
+                        _txtSolFeeLamports.Text = feeLamports.ToString();
+                        UpdateSolDualPreview(overrideAmt: amtVal);
+                    }
+
+                    decimal scale = 1m;
+                    for (int i = 0; i < splToken.Decimals; i++) scale *= 10m;
+                    rawAmount = (ulong)Math.Round(amtVal * scale);
+                }
+                else
+                {
+                    AppendLog($"[SOL STEP 2/5] Preparing native SOL transfer ({amtVal:0.00000000} SOL)...");
+                    rawAmount = (ulong)Math.Round(amtVal * 1_000_000_000m);
+                }
+
+                AppendLog($"[{sym} STEP 3/5] Fetching fresh finalized blockhash from {netLabel}...");
+                var (_, freshBh) = await TallySafeBroadcaster.FetchSolAccountAndBlockhashAsync(isTest, myAddr);
+                _txtSolBlockhash.Text = freshBh;
+
+                TxRequestSol req = new()
+                {
+                    CoinTag = tag,
+                    IsTestnet = isTest,
+                    AccountIndex = CurrentAccountIndex,
+                    ToAddressBase58 = toAddr,
+                    RawAmount = rawAmount,
+                    FeeLamports = feeLamports,
+                    RecentBlockhashBase58 = freshBh
+                };
+
+                AppendLog($"[{sym} STEP 4/5] Sending transaction to TallySafe...");
+                string waitResp = await _client.SendAndWaitAsync(req.ToWireFrame());
+                AppendLog($"[{sym} STEP 4/5] Device state: {waitResp} -> Inspect OLED & press [ACP] on TallySafe...");
+
+                string sigFrame = await _client.WaitForUserApprovalAsync();
+                var (_, _, sigPayload) = TallySafeSerialClient.ParseFrame(sigFrame);
+
+                if (sigPayload.Equals("rejected", StringComparison.OrdinalIgnoreCase) || sigPayload.StartsWith("err", StringComparison.OrdinalIgnoreCase))
+                {
+                    AppendLog($"[{sym}] Device returned: {sigPayload}");
+                    return;
+                }
+
+                AppendLog($"[{sym} STEP 5/5] Verifying Ed25519 signature & assembling wire transaction...");
+                SignedResultSol res = TxBuilderSol.VerifyAndAssembleSignedTx(req, pubHex, sigPayload);
+
+                AppendLog($"================ {res.CoinLabel} VERIFIED OK ================");
+                AppendLog($"Sender   : {res.SenderAddressBase58}");
+                if (isSpl)
+                {
+                    AppendLog($"Src ATA  : {res.SourceAtaBase58}");
+                    AppendLog($"Dst ATA  : {res.DestAtaBase58}");
+                    AppendLog($"Amount   : {amtVal:0.000000} {res.CoinLabel} ({rawAmount} units)");
+                }
+                else
+                {
+                    AppendLog($"To       : {req.ToAddressBase58}");
+                    AppendLog($"Amount   : {amtVal:0.00000000} SOL ({rawAmount} lamports)");
+                }
+                AppendLog($"Fee      : {feeLamports} lamports{(feeLamports >= TxBuilderSol.AtaRentLamports ? " [@ ATA Init]" : "")}");
+                AppendLog($"Sig (B58): {res.SignatureBase58}");
+                AppendLog($"RAW TX64 : {res.RawSignedTxBase64}");
+                AppendLog("=================================================");
+
+                _lastSolRawTxBase64 = res.RawSignedTxBase64;
+                _btnSolBroadcast.Enabled = true;
+            }
+            catch (Exception ex) { AppendLog($"[SOL ERR] {ex.Message}"); }
+            finally { _btnSolSign.Enabled = _client.IsOpen; }
+        }
+
+        private async Task BroadcastLastEvmAsync()
+        {
+            if (string.IsNullOrWhiteSpace(_lastEvmRawTxHex)) return;
+            _btnEvmBroadcast.Enabled = false;
+            try
+            {
+                if (!string.IsNullOrEmpty(_lastEvmVerifySummary))
+                    AppendLog($"[EVM PRE-BROADCAST CHECK] {_lastEvmVerifySummary}");
+
+                bool isTest = _cmbEvmNetwork.SelectedIndex == 1;
+                BroadcastResult b = await TallySafeBroadcaster.BroadcastEvmAsync(_cmbEvmCoin.Text, isTest, _lastEvmRawTxHex);
+                AppendLog($"[EVM BROADCAST] Endpoint: {b.EndpointUsed}");
+                AppendLog(b.Success ? $"[EVM BROADCAST OK] TxHash: {b.TxIdOrResponse}" : $"[EVM BROADCAST FAIL] {b.TxIdOrResponse}");
+            }
+            catch (Exception ex) { AppendLog($"[EVM BROADCAST ERR] {ex.Message}"); }
+            finally { _btnEvmBroadcast.Enabled = true; }
+        }
+        private async Task BroadcastLastUtxoAsync()
+        {
+            if (string.IsNullOrWhiteSpace(_lastUtxoRawTxHex)) return;
+            _btnUtxoBroadcast.Enabled = false;
+            try
+            {
+                if (!string.IsNullOrEmpty(_lastUtxoVerifySummary))
+                    AppendLog($"[UTXO PRE-BROADCAST CHECK] {_lastUtxoVerifySummary}");
+
+                bool isTest = _cmbUtxoNetwork.SelectedIndex == 1;
+                BroadcastResult b = await TallySafeBroadcaster.BroadcastUtxoAsync(_cmbUtxoCoin.Text, isTest, _lastUtxoRawTxHex);
+                AppendLog($"[UTXO BROADCAST] Endpoint: {b.EndpointUsed}");
+                AppendLog(b.Success ? $"[UTXO BROADCAST OK] TxId: {b.TxIdOrResponse}" : $"[UTXO BROADCAST FAIL] {b.TxIdOrResponse}");
+            }
+            catch (Exception ex) { AppendLog($"[UTXO BROADCAST ERR] {ex.Message}"); }
+            finally { _btnUtxoBroadcast.Enabled = true; }
+        }
+        private async Task BroadcastLastGppAsync()
+        {
+            if (string.IsNullOrWhiteSpace(_lastGppOrderCsv)) return;
+            _btnGppBroadcast.Enabled = false;
+            try
+            {
+                BroadcastResult b = await TallySafeBroadcaster.BroadcastGppAsync(_lastGppOrderCsv);
+                AppendLog($"[GPP BROADCAST] Endpoint: {b.EndpointUsed}");
+                AppendLog(b.Success ? $"[GPP BROADCAST OK] {b.TxIdOrResponse}" : $"[GPP BROADCAST FAIL] {b.TxIdOrResponse}");
+            }
+            catch (Exception ex) { AppendLog($"[GPP BROADCAST ERR] {ex.Message}"); }
+            finally { _btnGppBroadcast.Enabled = true; }
+        }
+        private async Task BroadcastLastSolAsync()
+        {
+            if (string.IsNullOrWhiteSpace(_lastSolRawTxBase64)) return;
+            _btnSolBroadcast.Enabled = false;
+            try
+            {
+                bool isTest = _cmbSolNetwork.SelectedIndex == 1;
+                BroadcastResult b = await TallySafeBroadcaster.BroadcastSolAsync(isTest, _lastSolRawTxBase64);
+                AppendLog($"[SOL BROADCAST] Endpoint: {b.EndpointUsed}");
+                AppendLog(b.Success ? $"[SOL BROADCAST OK] TxSig: {b.TxIdOrResponse}" : $"[SOL BROADCAST FAIL] {b.TxIdOrResponse}");
+            }
+            catch (Exception ex) { AppendLog($"[SOL BROADCAST ERR] {ex.Message}"); }
+            finally { _btnSolBroadcast.Enabled = true; }
+        }
+
+        // ZKP - nnmod251
+        private string GetZklCurvePath()
+        {
+            bool isTest = _cmbZklNetwork.SelectedIndex == 1;
+            string coin = _cmbZklCoin.Text.Trim().ToLowerInvariant();
+            return $"nnmod251|{coin}|zklock168|{(isTest ? "testnet" : "mainnet")}|{CurrentAccountIndex}";
+        }
+        private void UpdateZklPreview()
+        {
+            if (_lblZklDualSummary == null) return;
+            bool isTest = _cmbZklNetwork.SelectedIndex == 1;
+            string chainStr = isTest ? "test (testnet)" : "main (mainnet)";
+            _lblZklDualSummary.Text =
+                $"OLED -> Coin: AZM | Chain: {chainStr} | Acct #{CurrentAccountIndex} | Session #{(uint)_numZklSession.Value} | Fee: 0.00000000";
+        }
+
+        private async Task ReadMyZklLockAsync()
+        {
+            try
+            {
+                TxRequestZkl req = new()
+                {
+                    CoinTag = _cmbZklCoin.Text,
+                    IsTestnet = _cmbZklNetwork.SelectedIndex == 1,
+                    AccountIndex = CurrentAccountIndex,
+                    SessionIndex = (uint)_numZklSession.Value
+                };
+
+                string resp = await _client.SendAndWaitAsync(req.ToPubLockWireFrame());
+                var (cmd, _, payload) = TallySafeSerialClient.ParseFrame(resp);
+                if (cmd != "publock" || payload.StartsWith("err", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"Failed to read session lock: {resp}");
+
+                string lockHex = TxBuilderZkl.ParsePubLockPayload(payload, out uint echoedSess);
+                _txtZklMyLock.Text = lockHex;
+                AppendLog($"[ZKL LOCK #{req.AccountIndex} S#{echoedSess}] ({req.GetCurvePath()}) -> {lockHex}");
+            }
+            catch (Exception ex) { AppendLog($"[ZKL LOCK ERR] {ex.Message}"); }
+        }
+
+        private async Task RunZklSignFlowAsync()
+        {
+            _btnZklSign.Enabled = false;
+            try
+            {
+                if (!decimal.TryParse(_txtZklAmount.Text.Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out decimal amtVal) || amtVal <= 0m)
+                {
+                    AppendLog("[ZKL ERR] Enter a valid AZM amount greater than zero.");
+                    return;
+                }
+
+                TxRequestZkl req = new()
+                {
+                    CoinTag = _cmbZklCoin.Text,
+                    IsTestnet = _cmbZklNetwork.SelectedIndex == 1,
+                    AccountIndex = CurrentAccountIndex,
+                    SessionIndex = (uint)_numZklSession.Value,
+                    ToAddress = _txtZklTo.Text.Trim(),
+                    Amount = amtVal
+                };
+
+                // 1. Ensure current session lock A_n is read
+                string spentLock = _txtZklMyLock.Text.Trim();
+                if (spentLock.Length != 64)
+                {
+                    string lockResp = await _client.SendAndWaitAsync(req.ToPubLockWireFrame(req.SessionIndex));
+                    var (lCmd, _, lPayload) = TallySafeSerialClient.ParseFrame(lockResp);
+                    if (lCmd != "publock" || lPayload.StartsWith("err", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException($"Failed to read lock A_{req.SessionIndex}: {lockResp}");
+                    spentLock = TxBuilderZkl.ParsePubLockPayload(lPayload, out _);
+                    _txtZklMyLock.Text = spentLock;
+                }
+
+                // 2. Pre-derive next rotated change lock A_{n+1}
+                string nextResp = await _client.SendAndWaitAsync(req.ToPubLockWireFrame(req.SessionIndex + 1));
+                var (nCmd, _, nPayload) = TallySafeSerialClient.ParseFrame(nextResp);
+                if (nCmd != "publock" || nPayload.StartsWith("err", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"Failed to derive next lock A_{req.SessionIndex + 1}: {nextResp}");
+                string nextLock = TxBuilderZkl.ParsePubLockPayload(nPayload, out _);
+
+                // 3. Request user approval [ACP] on TallySafe OLED to sign spend
+                string waitResp = await _client.SendAndWaitAsync(req.ToSignWireFrame());
+                AppendLog($"[ZKL] Device state: {waitResp} -> Approve on TallySafe OLED [ACP]...");
+
+                string sigFrame = await _client.WaitForUserApprovalAsync();
+                var (_, _, sigB64) = TallySafeSerialClient.ParseFrame(sigFrame);
+                if (sigB64.Equals("rejected", StringComparison.OrdinalIgnoreCase) || sigB64.StartsWith("err", StringComparison.OrdinalIgnoreCase))
+                {
+                    AppendLog($"[ZKL] Device returned: {sigB64}");
+                    return;
+                }
+
+                SignedResultZkl res = TxBuilderZkl.AssembleSignedSpend(req, spentLock, nextLock, sigB64);
+
+                AppendLog("================ AZM ZK-LOCK VERIFIED ================");
+                AppendLog($"Path          : {res.CurvePath}");
+                AppendLog($"Account / Sess: #{res.AccountIndex} | Burned Session #{res.BurnedSessionIndex} -> Next #{res.BurnedSessionIndex + 1}");
+                AppendLog($"Spent Lock A_n: {res.SpentLockHex}");
+                AppendLog($"Next Lock A_n1: {res.NextChangeLockHex}");
+                AppendLog($"Tx Digest (x) : {res.TxDigestHex}");
+                AppendLog($"the_sign (B64): {res.SignatureBase64}");
+                AppendLog($"the_sign (Hex): {res.SignatureHex}");
+                AppendLog("======================================================");
+            }
+            catch (Exception ex) { AppendLog($"[ZKL ERR] {ex.Message}"); }
+            finally { _btnZklSign.Enabled = _client.IsOpen; }
+        }
+
+
+        private void RefreshComPorts()
+        {
+            _cmbPorts.Items.Clear();
+            _cmbPorts.Items.AddRange(SerialPort.GetPortNames());
+            if (_cmbPorts.Items.Count > 0) _cmbPorts.SelectedIndex = 0;
+
+            if (_cmbTransport.SelectedIndex == 0)
+            {
+                var hids = TallySafeSerialClient.EnumerateTallySafeHidDevices();
+                AppendLog($"[HID SCAN] Found {hids.Count} TallySafe/TallyGate Custom HID interface(s).");
+            }
+        }
+        private void SetConnectedUi(bool connected)
+        {
+            _btnConnect.Text = connected ? "Disconnect" : "Connect";
+            _cmbTransport.Enabled = !connected;
+            bool isCom = (_cmbTransport.SelectedIndex == 1);
+            _cmbPorts.Enabled = !connected && isCom;
+            _cmbBaud.Enabled = !connected && isCom;
+
+            _btnPing.Enabled = connected;
+            _btnHuid.Enabled = connected;
+
+            _btnEvmReadAddr.Enabled = connected;
+            _btnEvmFetchInfo.Enabled = connected;
+            _btnEvmSign.Enabled = connected;
+
+            _btnUtxoReadAddr.Enabled = connected;
+            _btnUtxoFetchInfo.Enabled = connected;
+            _btnUtxoSign.Enabled = connected;
+
+            _btnGppReadAddr.Enabled = connected;
+            _btnGppFetchInfo.Enabled = connected;
+            _btnGppSign.Enabled = connected;
+
+            _btnSolReadAddr.Enabled = connected;
+            _btnSolFetchInfo.Enabled = connected;
+            _btnSolSign.Enabled = connected;
+
+            _btnZklReadLock.Enabled = connected;
+            _btnZklSign.Enabled = connected;
+
+        }
+
+        private void AppendLog(string line)
+        {
+            _txtOutput.AppendText($"{DateTime.Now:HH:mm:ss}  {line}{Environment.NewLine}");
+        }
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            _client.Dispose();
+            base.OnFormClosed(e);
+        }
+    }
+}
