@@ -174,10 +174,11 @@ namespace decent_tallysafe_csharp
             };
 
             _cmbTransport = new() { Location = new Point(10, 24), Width = 90, DropDownStyle = ComboBoxStyle.DropDownList };
-            _cmbTransport.Items.AddRange(new object[] { "HID (Auto)", "COM Port" });
+            _cmbTransport.Items.AddRange(new object[] { "HID", "COM Port" });
             _cmbTransport.SelectedIndex = 0;
 
-            _cmbPorts = new() { Location = new Point(106, 24), Width = 78, DropDownStyle = ComboBoxStyle.DropDownList, Enabled = false };
+            _cmbPorts = new() { Location = new Point(106, 24), Width = 78, DropDownStyle = ComboBoxStyle.DropDownList };
+
             _cmbBaud = new() { Location = new Point(190, 24), Width = 72, DropDownStyle = ComboBoxStyle.DropDownList, Enabled = false };
             _cmbBaud.Items.AddRange(new object[] { "115200", "9600" });
             _cmbBaud.SelectedIndex = 0;
@@ -342,6 +343,69 @@ namespace decent_tallysafe_csharp
             return grpWallet;
         }
 
+        private static void ApplyEnvironmentTint(Control ctrl, bool isTestnet)
+        {
+            // Richer Warm Yellow (#FFF099) for Testnet | Richer Mint Green (#C8F7D2) for Mainnet
+            ctrl.BackColor = isTestnet
+                ? Color.FromArgb(255, 240, 153)
+                : Color.FromArgb(200, 247, 210);
+            ctrl.Invalidate();
+        }
+
+        private static void SetupEnvironmentComboBox(ComboBox cmb)
+        {
+            cmb.DrawMode = DrawMode.OwnerDrawFixed;
+            cmb.DrawItem += (sender, e) =>
+            {
+                if (e.Index < 0 || sender is not ComboBox box) return;
+
+                bool isClosedSurface = (e.State & DrawItemState.ComboBoxEdit) == DrawItemState.ComboBoxEdit;
+                bool isSelected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
+
+                Color bg = isClosedSurface
+                    ? box.BackColor
+                    : (isSelected ? SystemColors.Highlight : Color.White);
+
+                Color fg = isClosedSurface
+                    ? Color.Black
+                    : (isSelected ? SystemColors.HighlightText : Color.Black);
+
+                using SolidBrush bgBrush = new(bg);
+                using SolidBrush fgBrush = new(fg);
+
+                e.Graphics.FillRectangle(bgBrush, e.Bounds);
+                string text = box.Items[e.Index]?.ToString() ?? string.Empty;
+                e.Graphics.DrawString(text, e.Font ?? box.Font, fgBrush, e.Bounds.X + 3, e.Bounds.Y + 2);
+            };
+        }
+
+
+        private static void NotifyTestnetSwitch(string tabName, string coin)
+        {
+            MessageBox.Show(
+                $"Switched {tabName} ({coin.ToUpperInvariant()}) to TESTNET mode.\n\n" +
+                "Verify that your recipient address and faucet funds belong to Testnet before signing.",
+                $"{tabName} — Testnet Mode Active",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+
+        private static void UpdateBroadcastButtonVisual(Button btn, bool hasSignedTx, bool isTestnet)
+        {
+            btn.Enabled = hasSignedTx;
+            if (!hasSignedTx)
+            {
+                btn.UseVisualStyleBackColor = true; // Standard disabled gray
+                btn.BackColor = SystemColors.Control;
+            }
+            else
+            {
+                btn.UseVisualStyleBackColor = false;
+                btn.BackColor = isTestnet
+                    ? Color.FromArgb(255, 240, 153) // Matching Testnet Yellow
+                    : Color.FromArgb(200, 247, 210); // Matching Mainnet Green
+            }
+        }
 
         private void PopulateUtxoDropdowns(IReadOnlyList<UtxoItemInfo> utxos)
         {
@@ -426,9 +490,10 @@ namespace decent_tallysafe_csharp
             _cmbEvmCoin.SelectedIndex = 0;
 
             grpNet.Controls.Add(new Label { Text = "Environment:", Location = new Point(180, 28), AutoSize = true });
-            _cmbEvmNetwork = new() { Location = new Point(268, 24), Width = 140, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbEvmNetwork = new() { Location = new Point(268, 24), Width = 140, DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat };
+
             _cmbEvmNetwork.Items.AddRange(new object[] { "Mainnet", "Testnet" });
-            _cmbEvmNetwork.SelectedIndex = 1;
+            _cmbEvmNetwork.SelectedIndex = 0; // Mainnet
 
             grpNet.Controls.Add(new Label { Text = "Chain ID:", Location = new Point(430, 28), AutoSize = true });
             _txtEvmChainId = new() { Text = "11155111", Location = new Point(495, 25), Width = 100 };
@@ -442,7 +507,7 @@ namespace decent_tallysafe_csharp
 
             GroupBox grpParams = new() { Text = "3. EIP-1559 / EIP-155 Transaction Parameters", Location = new Point(12, 188), Size = new Size(845, 190) };
             grpParams.Controls.Add(new Label { Text = "To Address (0x):", Location = new Point(15, 30), AutoSize = true });
-            _txtEvmTo = new() { Text = "0x742d35Cc6634C0532925a3b844Bc454e4438f44e", Location = new Point(135, 27), Width = 360 };
+            _txtEvmTo = new() { PlaceholderText = "0x...", Location = new Point(135, 27), Width = 360 };
 
             grpParams.Controls.Add(new Label { Text = "Amount (Native):", Location = new Point(520, 30), AutoSize = true });
             _txtEvmValueEth = new() { Text = "0.01", Location = new Point(635, 27), Width = 115 };
@@ -491,9 +556,9 @@ namespace decent_tallysafe_csharp
             _cmbUtxoCoin.SelectedIndex = 0;
 
             grpNet.Controls.Add(new Label { Text = "Environment:", Location = new Point(185, 28), AutoSize = true });
-            _cmbUtxoNetwork = new() { Location = new Point(275, 24), Width = 150, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbUtxoNetwork = new() { Location = new Point(275, 24), Width = 150, DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat };
             _cmbUtxoNetwork.Items.AddRange(new object[] { "Mainnet", "Testnet" });
-            _cmbUtxoNetwork.SelectedIndex = 1;
+            _cmbUtxoNetwork.SelectedIndex = 0; // Mainnet
 
             grpNet.Controls.Add(new Label { Text = "Note: Select 1–3 UTXOs; Self-change >= 546 sat is auto-derived.", Location = new Point(445, 28), AutoSize = true, ForeColor = Color.DimGray });
             grpNet.Controls.AddRange(new Control[] { _cmbUtxoCoin, _cmbUtxoNetwork });
@@ -518,13 +583,7 @@ namespace decent_tallysafe_csharp
 
             // Row 4: Recipient, Send (Coin), Fee (Coin)
             grpParams.Controls.Add(new Label { Text = "To Address:", Location = new Point(15, 126), AutoSize = true });
-            _txtUtxoTo = new()
-            {
-                Text = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx",
-                Location = new Point(95, 123),
-                Width = 370,
-                Font = new Font("Consolas", 9f)
-            };
+            _txtUtxoTo = new() { PlaceholderText = "bc1q... / tb1q... / ltc1q...", Location = new Point(95, 123), Width = 370, Font = new Font("Consolas", 9f) };
 
             grpParams.Controls.Add(new Label { Text = "Send (Coin):", Location = new Point(475, 126), AutoSize = true });
             _txtUtxoOutSat = new() { Text = "0.00030000", Location = new Point(555, 123), Width = 100 };
@@ -571,9 +630,9 @@ namespace decent_tallysafe_csharp
             _cmbGppCoin.SelectedIndex = 0;
 
             grpNet.Controls.Add(new Label { Text = "Environment:", Location = new Point(185, 28), AutoSize = true });
-            _cmbGppNetwork = new() { Location = new Point(275, 24), Width = 150, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbGppNetwork = new() { Location = new Point(275, 24), Width = 150, DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat };
             _cmbGppNetwork.Items.AddRange(new object[] { "Mainnet", "Testnet" });
-            _cmbGppNetwork.SelectedIndex = 0;
+            _cmbGppNetwork.SelectedIndex = 0; // Mainnet
 
             grpNet.Controls.Add(new Label { Text = "Note: Fixed fee; Testnet uses 'tboxB...' addresses & gpp_test.mixoftix.net.", Location = new Point(445, 28), AutoSize = true, ForeColor = Color.DimGray });
             grpNet.Controls.AddRange(new Control[] { _cmbGppCoin, _cmbGppNetwork });
@@ -593,7 +652,7 @@ namespace decent_tallysafe_csharp
             _cmbGppGraphTo.SelectedIndex = 0;
 
             grpParams.Controls.Add(new Label { Text = "To Wallet:", Location = new Point(15, 70), AutoSize = true });
-            _txtGppWalletTo = new() { Text = "boxB1a2b3c4d5e6789ABCDEFGHJKLMNPQRSTUVWXYZabcdefgh", Location = new Point(135, 67), Width = 590 };
+            _txtGppWalletTo = new() { PlaceholderText = "boxB... (Mainnet) or tboxB... (Testnet)", Location = new Point(135, 67), Width = 590 };
 
             grpParams.Controls.Add(new Label { Text = "Amount:", Location = new Point(15, 110), AutoSize = true });
             _txtGppAmount = new() { Text = "10.00000000", Location = new Point(135, 107), Width = 140 };
@@ -619,9 +678,9 @@ namespace decent_tallysafe_csharp
             _cmbSolCoin.SelectedIndex = 0;
 
             grpNet.Controls.Add(new Label { Text = "Environment:", Location = new Point(175, 28), AutoSize = true });
-            _cmbSolNetwork = new() { Location = new Point(265, 24), Width = 155, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbSolNetwork = new() { Location = new Point(265, 24), Width = 155, DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat };
             _cmbSolNetwork.Items.AddRange(new object[] { "Mainnet", "Testnet" });
-            _cmbSolNetwork.SelectedIndex = 1;
+            _cmbSolNetwork.SelectedIndex = 0; // Mainnet
 
             //grpNet.Controls.Add(new Label { Text = "Ed25519 + Zero-Trust On-Device PDA | Base Fee = 5,000 lamports", Location = new Point(435, 28), AutoSize = true, ForeColor = Color.DimGray });
             //grpNet.Controls.AddRange(new Control[] { _cmbSolCoin, _cmbSolNetwork });
@@ -640,7 +699,7 @@ namespace decent_tallysafe_csharp
 
             GroupBox grpParams = new() { Text = "3. Solana Transfer / SPL TransferChecked Parameters", Location = new Point(12, 188), Size = new Size(845, 195) };
             grpParams.Controls.Add(new Label { Text = "To Address:", Location = new Point(15, 30), AutoSize = true });
-            _txtSolTo = new() { Text = "9aE476sH92Vz7DMPyq5WLPkrKWivxeuTKEFKd2sZZcde", Location = new Point(110, 27), Width = 420, Font = new Font("Consolas", 9f) };
+            _txtSolTo = new() { PlaceholderText = "Base58 Solana Address...", Location = new Point(110, 27), Width = 420, Font = new Font("Consolas", 9f) };
 
             grpParams.Controls.Add(new Label { Text = "Amount:", Location = new Point(545, 30), AutoSize = true });
             _txtSolAmount = new() { Text = "0.01", Location = new Point(645, 27), Width = 110 };
@@ -680,9 +739,9 @@ namespace decent_tallysafe_csharp
             _cmbZklCoin.SelectedIndex = 0;
 
             grpNet.Controls.Add(new Label { Text = "Environment:", Location = new Point(175, 28), AutoSize = true });
-            _cmbZklNetwork = new() { Location = new Point(265, 24), Width = 135, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbZklNetwork = new() { Location = new Point(265, 24), Width = 135, DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat };
             _cmbZklNetwork.Items.AddRange(new object[] { "Mainnet", "Testnet" });
-            _cmbZklNetwork.SelectedIndex = 1;
+            _cmbZklNetwork.SelectedIndex = 0; // Mainnet
 
             grpNet.Controls.Add(new Label { Text = "Session #:", Location = new Point(420, 28), AutoSize = true });
             _numZklSession = new() { Location = new Point(492, 25), Width = 75, Minimum = 0, Maximum = 999999, Value = 0 };
@@ -708,13 +767,7 @@ namespace decent_tallysafe_csharp
             GroupBox grpParams = new() { Text = "3. AZM Modular NN Spend Parameters (Zero-Fee ZK-Lock)", Location = new Point(12, 188), Size = new Size(960, 195) };
 
             grpParams.Controls.Add(new Label { Text = "To Lock / Addr:", Location = new Point(15, 30), AutoSize = true });
-            _txtZklTo = new()
-            {
-                Text = "azm1qrecipientaddr",
-                Location = new Point(125, 27),
-                Width = 540,
-                Font = new Font("Consolas", 9.5f)
-            };
+            _txtZklTo = new() { PlaceholderText = "azm1...", Location = new Point(125, 27), Width = 540, Font = new Font("Consolas", 9.5f) };
 
             grpParams.Controls.Add(new Label { Text = "Amount (AZM):", Location = new Point(680, 30), AutoSize = true });
             _txtZklAmount = new() { Text = "25.5", Location = new Point(785, 27), Width = 140 };
@@ -761,18 +814,19 @@ namespace decent_tallysafe_csharp
             _cmbTransport.SelectedIndexChanged += (_, _) =>
             {
                 bool isCom = (_cmbTransport.SelectedIndex == 1);
-                _cmbPorts.Enabled = !_client.IsOpen && isCom;
+                _cmbPorts.Enabled = !_client.IsOpen;
                 _cmbBaud.Enabled = !_client.IsOpen && isCom;
                 RefreshComPorts();
             };
 
+
             _numAccount.ValueChanged += (_, _) =>
             {
-                _txtEvmMyAddr.Clear(); _lblEvmMyBal.Text = "Balance: -";
-                _txtUtxoMyAddr.Clear(); _lblUtxoMyBal.Text = "Balance: -"; PopulateUtxoDropdowns(Array.Empty<UtxoItemInfo>());
-                _txtGppMyAddr.Clear(); _lblGppMyBal.Text = "Balance: -";
-                _txtSolMyAddr.Clear(); _lblSolMyBal.Text = "Balance: -";
-                _txtZklMyLock.Clear(); _lblZklMyBal.Text = "Balance: -";
+                ResetEvmState();
+                ResetUtxoState();
+                ResetGppState();
+                ResetSolState();
+                ResetZklState();
 
                 AppendLog($"[ACCOUNT] Switched active wallet index to Account #{CurrentAccountIndex}.");
             };
@@ -791,9 +845,19 @@ namespace decent_tallysafe_csharp
                 {
                     if (_cmbTransport.SelectedIndex == 0)
                     {
-                        _client.OpenHid();
+                        var hids = TallySafeSerialClient.EnumerateTallySafeHidDevices();
+                        int idx = _cmbPorts.SelectedIndex;
+                        if (hids.Count == 0 || idx < 0 || idx >= hids.Count)
+                        {
+                            MessageBox.Show("Select a valid HID device first.", "HID Error");
+                            return;
+                        }
+
+                        //_client.OpenHid(hids[idx].DevicePath); // Or hids[idx] / idx depending on your OpenHid signature
+                        _client.OpenHid(hids[idx]);
+
                         SetConnectedUi(true);
-                        AppendLog($"[SYS] Connected via Custom HID: {_client.ConnectedLabel}");
+                        AppendLog($"[SYS] Connected via Custom HID (#{idx + 1}): {_client.ConnectedLabel}");
                     }
                     else if (_cmbPorts.SelectedItem is string port)
                     {
@@ -846,42 +910,187 @@ namespace decent_tallysafe_csharp
                 AppendLog($"[HANDSHAKE] TallySafe awake token received: {token}");
             });
 
-            // Dynamic Mainnet / Testnet presets
-            _cmbEvmCoin.SelectedIndexChanged += (_, _) => { UpdateEvmChainPreset(); _lblEvmMyBal.Text = "Balance: -"; UpdateEvmDualPreview(); };
-            _cmbEvmNetwork.SelectedIndexChanged += (_, _) => { UpdateEvmChainPreset(); _lblEvmMyBal.Text = "Balance: -"; UpdateEvmDualPreview(); };
-            _cmbUtxoCoin.SelectedIndexChanged += (_, _) => { UpdateUtxoPreset(); _txtUtxoMyAddr.Clear(); _lblUtxoMyBal.Text = "Balance: -"; PopulateUtxoDropdowns(Array.Empty<UtxoItemInfo>()); UpdateUtxoDualPreview(); };
-            _cmbUtxoNetwork.SelectedIndexChanged += (_, _) => { UpdateUtxoPreset(); _txtUtxoMyAddr.Clear(); _lblUtxoMyBal.Text = "Balance: -"; PopulateUtxoDropdowns(Array.Empty<UtxoItemInfo>()); UpdateUtxoDualPreview(); };
-            _cmbGppNetwork.SelectedIndexChanged += (_, _) => { UpdateGppPreset(); _txtGppMyAddr.Clear(); _lblGppMyBal.Text = "Balance: -"; };
-
-            _cmbSolCoin.SelectedIndexChanged += (_, _) =>
+            // Dynamic Mainnet / Testnet & Coin presets (reset derived state on switch)
+            void ResetEvmState()
             {
+                UpdateEvmChainPreset();
+                _txtEvmMyAddr.Clear();
+                _lblEvmMyBal.Text = "Balance: -";
+                _txtEvmTo.Clear();
+                _txtEvmNonce.Text = "0";
+                _lastEvmFees = null;
+                _lastEvmRawTxHex = null;
+                _lastEvmVerifySummary = null;
+                _btnEvmBroadcast.Enabled = false;
+
+                bool evmTest = _cmbEvmNetwork.SelectedIndex == 1;
+                ApplyEnvironmentTint(_cmbEvmNetwork, evmTest);
+                ApplyEnvironmentTint(_txtEvmMyAddr, evmTest);
+
+                InvalidateEvmTx();
+                UpdateEvmDualPreview();
+            }
+            _cmbEvmCoin.SelectedIndexChanged += (_, _) => { ResetEvmState(); };
+            _cmbEvmNetwork.SelectedIndexChanged += (_, _) =>
+            {
+                ResetEvmState();
+                AppendLog($"[EVM] Switched to {_cmbEvmCoin.Text.ToUpperInvariant()} {_cmbEvmNetwork.Text}.");
+                if (_cmbEvmNetwork.SelectedIndex == 1) NotifyTestnetSwitch("EVM", _cmbEvmCoin.Text);
+            };
+
+            void ResetUtxoState()
+            {
+                UpdateUtxoPreset();
+                _txtUtxoMyAddr.Clear();
+                _lblUtxoMyBal.Text = "Balance: -";
+                PopulateUtxoDropdowns(Array.Empty<UtxoItemInfo>());
+                _lastUtxoFees = null;
+                _lastUtxoRawTxHex = null;
+                _lastUtxoVerifySummary = null;
+                _lblUtxoFeeInfo.Text = "Rate: - sat/vB";
+                _btnUtxoBroadcast.Enabled = false;
+
+                bool utxoTest = _cmbUtxoNetwork.SelectedIndex == 1;
+                ApplyEnvironmentTint(_cmbUtxoNetwork, utxoTest);
+                ApplyEnvironmentTint(_txtUtxoMyAddr, utxoTest);
+
+                InvalidateUtxoTx();
+                UpdateUtxoDualPreview();
+            }
+            _cmbUtxoCoin.SelectedIndexChanged += (_, _) => { ResetUtxoState(); };
+            _cmbUtxoNetwork.SelectedIndexChanged += (_, _) =>
+            {
+                ResetUtxoState();
+                AppendLog($"[UTXO] Switched to {_cmbUtxoCoin.Text.ToUpperInvariant()} {_cmbUtxoNetwork.Text}.");
+                if (_cmbUtxoNetwork.SelectedIndex == 1) NotifyTestnetSwitch("UTXO", _cmbUtxoCoin.Text);
+            };
+
+            void ResetGppState()
+            {
+                UpdateGppPreset();
+                _txtGppMyAddr.Clear();
+                _lblGppMyBal.Text = "Balance: -";
+                _txtGppWalletTo.Clear();
+                _lastGppOrderCsv = null;
+                _btnGppBroadcast.Enabled = false;
+
+                bool gppTest = _cmbGppNetwork.SelectedIndex == 1;
+                ApplyEnvironmentTint(_cmbGppNetwork, gppTest);
+                ApplyEnvironmentTint(_txtGppMyAddr, gppTest);
+
+                InvalidateGppTx();
+            }
+            _cmbGppCoin.SelectedIndexChanged += (_, _) => { ResetGppState(); };
+            _cmbGppNetwork.SelectedIndexChanged += (_, _) =>
+            {
+                ResetGppState();
+                AppendLog($"[GPP] Switched to {_cmbGppCoin.Text.ToUpperInvariant()} {_cmbGppNetwork.Text}.");
+                if (_cmbGppNetwork.SelectedIndex == 1) NotifyTestnetSwitch("GPP", _cmbGppCoin.Text);
+            };
+
+            void ResetSolState()
+            {
+                _txtSolMyAddr.Clear();
                 _lblSolMyBal.Text = "Balance: -";
+                _txtSolTo.Clear();
+                _txtSolBlockhash.Clear();
+                _lastSolRawTxBase64 = null;
+                _btnSolBroadcast.Enabled = false;
+
+                bool solTest = _cmbSolNetwork.SelectedIndex == 1;
+                ApplyEnvironmentTint(_cmbSolNetwork, solTest);
+                ApplyEnvironmentTint(_txtSolMyAddr, solTest);
+
+                InvalidateSolTx();
                 UpdateSolDualPreview();
                 UpdateActiveTabRateDisplay();
+            }
+            _cmbSolCoin.SelectedIndexChanged += (_, _) => { ResetSolState(); };
+            _cmbSolNetwork.SelectedIndexChanged += (_, _) =>
+            {
+                ResetSolState();
+                AppendLog($"[SOL] Switched to {_cmbSolCoin.Text.ToUpperInvariant()} {_cmbSolNetwork.Text}.");
+                if (_cmbSolNetwork.SelectedIndex == 1) NotifyTestnetSwitch("SOL", _cmbSolCoin.Text);
             };
-            _cmbSolNetwork.SelectedIndexChanged += (_, _) => _lblSolMyBal.Text = "Balance: -";
 
-            _cmbZklNetwork.SelectedIndexChanged += (_, _) => { _txtZklMyLock.Clear(); UpdateZklPreview(); };
-            _numZklSession.ValueChanged += (_, _) => { _txtZklMyLock.Clear(); UpdateZklPreview(); };
-            _txtZklAmount.TextChanged += (_, _) => UpdateZklPreview();
-            _btnZklReadLock.Click += async (_, _) => await ReadMyZklLockAsync();
-            _btnZklFetchInfo.Click += (_, _) => AppendLog($"[AZM INFO] Lock={_txtZklMyLock.Text.Trim()} (Session #{(uint)_numZklSession.Value})");
-            _btnZklSign.Click += async (_, _) => await RunZklSignFlowAsync();
+            void ResetZklState()
+            {
+                _txtZklMyLock.Clear();
+                _lblZklMyBal.Text = "Balance: -";
+                _txtZklTo.Clear();
+
+                bool zkpTest = _cmbZklNetwork.SelectedIndex == 1;
+                ApplyEnvironmentTint(_cmbZklNetwork, zkpTest);
+                ApplyEnvironmentTint(_txtZklMyLock, zkpTest);
+
+                UpdateZklPreview();
+            }
+            _cmbZklCoin.SelectedIndexChanged += (_, _) => { ResetZklState(); };
+            _cmbZklNetwork.SelectedIndexChanged += (_, _) =>
+            {
+                ResetZklState();
+                AppendLog($"[ZKL] Switched to {_cmbZklCoin.Text.ToUpperInvariant()} {_cmbZklNetwork.Text} (Session #{(uint)_numZklSession.Value}).");
+                if (_cmbZklNetwork.SelectedIndex == 1) NotifyTestnetSwitch("ZKL", _cmbZklCoin.Text);
+            };
+
+            _numZklSession.ValueChanged += (_, _) => { ResetZklState(); AppendLog($"[ZKL] Switched to {_cmbZklCoin.Text.ToUpperInvariant()} {_cmbZklNetwork.Text} (Session #{(uint)_numZklSession.Value})."); };
+
+            void InvalidateEvmTx()
+            {
+                _lastEvmRawTxHex = null;
+                _lastEvmVerifySummary = null;
+                UpdateBroadcastButtonVisual(_btnEvmBroadcast, false, _cmbEvmNetwork.SelectedIndex == 1);
+            }
+
+            void InvalidateUtxoTx()
+            {
+                _lastUtxoRawTxHex = null;
+                _lastUtxoVerifySummary = null;
+                UpdateBroadcastButtonVisual(_btnUtxoBroadcast, false, _cmbUtxoNetwork.SelectedIndex == 1);
+            }
+
+            void InvalidateGppTx()
+            {
+                _lastGppOrderCsv = null;
+                UpdateBroadcastButtonVisual(_btnGppBroadcast, false, _cmbGppNetwork.SelectedIndex == 1);
+            }
+
+            void InvalidateSolTx()
+            {
+                _lastSolRawTxBase64 = null;
+                UpdateBroadcastButtonVisual(_btnSolBroadcast, false, _cmbSolNetwork.SelectedIndex == 1);
+            }
+
+            // Auto-invalidate cached signed tx whenever transaction parameters change
+            _txtEvmNonce.TextChanged += (_, _) => InvalidateEvmTx();
+            _txtEvmTo.TextChanged += (_, _) => InvalidateEvmTx();
+            _txtEvmValueEth.TextChanged += (_, _) => { InvalidateEvmTx(); UpdateEvmDualPreview(); };
+            _txtEvmMaxFeeGwei.TextChanged += (_, _) => { InvalidateEvmTx(); UpdateEvmDualPreview(); };
+            _txtEvmMaxPrioGwei.TextChanged += (_, _) => InvalidateEvmTx();
+            _txtEvmGasLimit.TextChanged += (_, _) => { InvalidateEvmTx(); UpdateEvmDualPreview(); };
+
+            _txtUtxoTo.TextChanged += (_, _) => InvalidateUtxoTx();
+            _txtUtxoOutSat.TextChanged += (_, _) => { InvalidateUtxoTx(); RecalculateUtxoFeeBox(); };
+            _txtUtxoFeeSat.TextChanged += (_, _) => { InvalidateUtxoTx(); UpdateUtxoDualPreview(); };
+            _cmbUtxoIn1.SelectedIndexChanged += (_, _) => { InvalidateUtxoTx(); OnUtxoDropdownChanged(_cmbUtxoIn1); };
+            _cmbUtxoIn2.SelectedIndexChanged += (_, _) => { InvalidateUtxoTx(); OnUtxoDropdownChanged(_cmbUtxoIn2); };
+            _cmbUtxoIn3.SelectedIndexChanged += (_, _) => { InvalidateUtxoTx(); OnUtxoDropdownChanged(_cmbUtxoIn3); };
+
+            _cmbGppGraphFrom.SelectedIndexChanged += (_, _) => InvalidateGppTx();
+            _cmbGppGraphTo.SelectedIndexChanged += (_, _) => InvalidateGppTx();
+            _txtGppWalletTo.TextChanged += (_, _) => InvalidateGppTx();
+            _txtGppAmount.TextChanged += (_, _) => InvalidateGppTx();
+            _txtGppOrderId.TextChanged += (_, _) => InvalidateGppTx();
+
+            _txtSolTo.TextChanged += (_, _) => InvalidateSolTx();
+            _txtSolAmount.TextChanged += (_, _) => { InvalidateSolTx(); UpdateSolDualPreview(); };
+            _txtSolBlockhash.TextChanged += (_, _) => InvalidateSolTx();
+            _txtSolFeeLamports.TextChanged += (_, _) => { InvalidateSolTx(); UpdateSolDualPreview(); };
+
 
             // Live fee tier & dual-unit preview triggers
             _cmbEvmFeeTier.SelectedIndexChanged += (_, _) => ApplySelectedEvmFeeTier();
-            _txtEvmValueEth.TextChanged += (_, _) => UpdateEvmDualPreview();
-            _txtEvmMaxFeeGwei.TextChanged += (_, _) => UpdateEvmDualPreview();
-            _txtEvmGasLimit.TextChanged += (_, _) => UpdateEvmDualPreview();
-
             _cmbUtxoFeeTier.SelectedIndexChanged += (_, _) => RecalculateUtxoFeeBox();
-            _txtUtxoOutSat.TextChanged += (_, _) => RecalculateUtxoFeeBox();
-            _txtUtxoFeeSat.TextChanged += (_, _) => UpdateUtxoDualPreview();
-            _cmbUtxoIn1.SelectedIndexChanged += (_, _) => OnUtxoDropdownChanged(_cmbUtxoIn1);
-            _cmbUtxoIn2.SelectedIndexChanged += (_, _) => OnUtxoDropdownChanged(_cmbUtxoIn2);
-            _cmbUtxoIn3.SelectedIndexChanged += (_, _) => OnUtxoDropdownChanged(_cmbUtxoIn3);
-
-            _txtSolAmount.TextChanged += (_, _) => UpdateSolDualPreview();
             _txtSolFeeLamports.TextChanged += (_, _) => UpdateSolDualPreview();
 
             // My Wallet Info handlers
@@ -906,8 +1115,33 @@ namespace decent_tallysafe_csharp
             _btnGppBroadcast.Click += async (_, _) => await BroadcastLastGppAsync();
             _btnSolBroadcast.Click += async (_, _) => await BroadcastLastSolAsync();
 
+            UpdateEvmChainPreset();
+            UpdateUtxoPreset();
+
             UpdateEvmDualPreview();
             UpdateUtxoDualPreview();
+            UpdateZklPreview();
+
+            ApplyEnvironmentTint(_cmbEvmNetwork, _cmbEvmNetwork.SelectedIndex == 1);
+            ApplyEnvironmentTint(_txtEvmMyAddr, _cmbEvmNetwork.SelectedIndex == 1);
+
+            ApplyEnvironmentTint(_cmbUtxoNetwork, _cmbUtxoNetwork.SelectedIndex == 1);
+            ApplyEnvironmentTint(_txtUtxoMyAddr, _cmbUtxoNetwork.SelectedIndex == 1);
+
+            ApplyEnvironmentTint(_cmbGppNetwork, _cmbGppNetwork.SelectedIndex == 1);
+            ApplyEnvironmentTint(_txtGppMyAddr, _cmbGppNetwork.SelectedIndex == 1);
+
+            ApplyEnvironmentTint(_cmbSolNetwork, _cmbSolNetwork.SelectedIndex == 1);
+            ApplyEnvironmentTint(_txtSolMyAddr, _cmbSolNetwork.SelectedIndex == 1);
+
+            ApplyEnvironmentTint(_cmbZklNetwork, _cmbZklNetwork.SelectedIndex == 1);
+            ApplyEnvironmentTint(_txtZklMyLock, _cmbZklNetwork.SelectedIndex == 1);
+
+            SetupEnvironmentComboBox(_cmbEvmNetwork);
+            SetupEnvironmentComboBox(_cmbUtxoNetwork);
+            SetupEnvironmentComboBox(_cmbGppNetwork);
+            SetupEnvironmentComboBox(_cmbSolNetwork);
+            SetupEnvironmentComboBox(_cmbZklNetwork);
         }
         private string GetActiveTabCoinTag()
         {
@@ -1133,14 +1367,7 @@ namespace decent_tallysafe_csharp
         {
             bool test = _cmbUtxoNetwork.SelectedIndex == 1;
             string coin = _cmbUtxoCoin.Text;
-            _txtUtxoTo.Text = (coin, test) switch
-            {
-                ("btc", false) => "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
-                ("btc", true) => "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx",
-                ("ltc", false) => "ltc1qw508d6qejxtdg4y5r3zarvary0c5xw7kgmn4n9",
-                ("ltc", true) => "tltc1qw508d6qejxtdg4y5r3zarvary0c5xw7k0x3y9m",
-                _ => ""
-            };
+            _txtUtxoTo.Clear();
         }
         private void UpdateGppPreset()
         {
@@ -1172,7 +1399,7 @@ namespace decent_tallysafe_csharp
                 else if (!isTest && TxBuilderGpp.ValidateWalletAddress(addr, isTestnet: true))
                     _txtGppWalletTo.Text = addr[1..];
                 else
-                    _txtGppWalletTo.Text = TxBuilderGpp.BuildValidDemoRecipientAddress(isTest);
+                    _txtGppWalletTo.Clear();
             }
         }
         private async Task<string> FetchPubKeyAsync(string curveTag)
@@ -1297,21 +1524,25 @@ namespace decent_tallysafe_csharp
         }
         private async Task FetchMyUtxoInfoAsync()
         {
-            string addr = string.IsNullOrWhiteSpace(_txtUtxoMyAddr.Text) ? await ReadMyUtxoAddressAsync() : _txtUtxoMyAddr.Text.Trim();
+            string coinUpper = _cmbUtxoCoin.Text.Trim().ToUpperInvariant();
+            bool isTest = _cmbUtxoNetwork.SelectedIndex == 1;
+            string netLabel = isTest ? "Testnet" : "Mainnet";
+
+            string addr = string.IsNullOrWhiteSpace(_txtUtxoMyAddr.Text)
+                ? await ReadMyUtxoAddressAsync()
+                : _txtUtxoMyAddr.Text.Trim();
             if (string.IsNullOrEmpty(addr)) return;
 
             _btnUtxoFetchInfo.Enabled = false;
             try
             {
-                string coinUpper = _cmbUtxoCoin.Text.ToUpperInvariant();
-                bool isTest = _cmbUtxoNetwork.SelectedIndex == 1;
                 var (allUtxos, totalAllSat, fees) = await TallySafeBroadcaster.FetchUtxosAndFeesAsync(_cmbUtxoCoin.Text, isTest, addr);
                 _lastUtxoFees = fees;
 
                 decimal totalCoin = (decimal)totalAllSat / 100_000_000m;
                 _lblUtxoMyBal.Text = $"{totalCoin:0.00000000} {coinUpper} ({totalAllSat:N0} sat · {allUtxos.Count} UTXO)";
 
-                AppendLog($"[UTXO INFO] {addr} -> Total Unspent: {totalCoin:0.00000000} {coinUpper} ({totalAllSat} sat) across {allUtxos.Count} UTXO(s) | Live Rates: Eco={fees.Economy}, Std={fees.Standard}, Fast={fees.Priority} sat/vB");
+                AppendLog($"[{coinUpper} {netLabel} INFO] {addr} -> Total Unspent: {totalCoin:0.00000000} {coinUpper} ({totalAllSat} sat) across {allUtxos.Count} UTXO(s) | Live Rates: Eco={fees.Economy}, Std={fees.Standard}, Fast={fees.Priority} sat/vB");
                 for (int i = 0; i < allUtxos.Count; i++)
                 {
                     var u = allUtxos[i];
@@ -1323,39 +1554,48 @@ namespace decent_tallysafe_csharp
 
                 if (allUtxos.Count == 0)
                 {
-                    AppendLog($"[UTXO INFO] No UTXOs found for {addr}. Claim testnet coins from a faucet first.");
+                    AppendLog($"[{coinUpper} {netLabel} INFO] No UTXOs found for {addr}.{(isTest ? " Claim testnet coins from a faucet first." : "")}");
                 }
             }
-            catch (Exception ex) { AppendLog($"[UTXO FETCH ERR] {ex.Message}"); }
+            catch (Exception ex) { AppendLog($"[{coinUpper} {netLabel} ERR] {ex.Message}"); }
             finally { _btnUtxoFetchInfo.Enabled = true; }
         }
         private async Task FetchMyGppInfoAsync()
         {
-            string addr = string.IsNullOrWhiteSpace(_txtGppMyAddr.Text) ? await ReadMyGppAddressAsync() : _txtGppMyAddr.Text.Trim();
+            string coinUpper = _cmbGppCoin.Text.Trim().ToUpperInvariant();
+            bool isTest = _cmbGppNetwork.SelectedIndex == 1;
+            string netLabel = isTest ? "Testnet" : "Mainnet";
+
+            string addr = string.IsNullOrWhiteSpace(_txtGppMyAddr.Text)
+                ? await ReadMyGppAddressAsync()
+                : _txtGppMyAddr.Text.Trim();
             if (string.IsNullOrEmpty(addr)) return;
 
             _btnGppFetchInfo.Enabled = false;
             try
             {
-                string bal = await TallySafeBroadcaster.FetchGppBalanceAsync(_cmbGppGraphFrom.Text, addr, _cmbGppCoin.Text.ToUpperInvariant());
-                _lblGppMyBal.Text = $"{bal} {_cmbGppCoin.Text.ToUpperInvariant()}";
-                AppendLog($"[GPP INFO] {addr} on {_cmbGppGraphFrom.Text} -> Balance: {bal} {_cmbGppCoin.Text.ToUpperInvariant()}");
+                string bal = await TallySafeBroadcaster.FetchGppBalanceAsync(_cmbGppGraphFrom.Text, addr, coinUpper);
+                _lblGppMyBal.Text = $"{bal} {coinUpper}";
+                AppendLog($"[{coinUpper} {netLabel} INFO] {addr} on {_cmbGppGraphFrom.Text} -> Balance: {bal} {coinUpper}");
             }
-            catch (Exception ex) { AppendLog($"[GPP FETCH ERR] {ex.Message}"); }
+            catch (Exception ex) { AppendLog($"[{coinUpper} {netLabel} ERR] {ex.Message}"); }
             finally { _btnGppFetchInfo.Enabled = true; }
         }
         private async Task FetchMySolInfoAsync()
         {
-            string addr = string.IsNullOrWhiteSpace(_txtSolMyAddr.Text) ? await ReadMySolAddressAsync() : _txtSolMyAddr.Text.Trim();
+            string coinUpper = _cmbSolCoin.Text.Trim().ToUpperInvariant();
+            bool isTest = _cmbSolNetwork.SelectedIndex == 1;
+            string netLabel = isTest ? "Testnet" : "Mainnet";
+            string tag = _cmbSolCoin.Text.Trim().ToLowerInvariant();
+
+            string addr = string.IsNullOrWhiteSpace(_txtSolMyAddr.Text)
+                ? await ReadMySolAddressAsync()
+                : _txtSolMyAddr.Text.Trim();
             if (string.IsNullOrEmpty(addr)) return;
 
             _btnSolFetchInfo.Enabled = false;
             try
             {
-                bool isTest = _cmbSolNetwork.SelectedIndex == 1;
-                string netLabel = isTest ? "Testnet" : "Mainnet";
-                string tag = _cmbSolCoin.Text.Trim().ToLowerInvariant();
-
                 var (lamports, blockhash) = await TallySafeBroadcaster.FetchSolAccountAndBlockhashAsync(isTest, addr);
                 decimal sol = (decimal)lamports / 1_000_000_000m;
                 _txtSolBlockhash.Text = blockhash;
@@ -1367,7 +1607,7 @@ namespace decent_tallysafe_csharp
                     var (exists, rawUnits, uiStr) = await TallySafeBroadcaster.FetchSolSplTokenBalanceAsync(isTest, srcAta);
 
                     _lblSolMyBal.Text = $"{uiStr} {splToken.Label} | {sol:0.00000000} SOL";
-                    AppendLog($"[SOL {netLabel} INFO] {addr} -> {splToken.Label} ATA: {srcAta} ({(exists ? $"{uiStr} {splToken.Label} / {rawUnits} units" : "Not Initialized")}) | Native: {sol:0.00000000} SOL | Blockhash: {blockhash}");
+                    AppendLog($"[{splToken.Label} SOLANA-{netLabel} INFO] {addr} -> {splToken.Label} ATA: {srcAta} ({(exists ? $"{uiStr} {splToken.Label} / {rawUnits} units" : "Not Initialized")}) | Native: {sol:0.00000000} SOL | Blockhash: {blockhash}");
                 }
                 else
                 {
@@ -1375,7 +1615,7 @@ namespace decent_tallysafe_csharp
                     AppendLog($"[SOL {netLabel} INFO] {addr} -> Balance: {sol:0.00000000} SOL ({lamports} lamports) | Blockhash: {blockhash}");
                 }
             }
-            catch (Exception ex) { AppendLog($"[SOL FETCH ERR] {ex.Message}"); }
+            catch (Exception ex) { AppendLog($"[{coinUpper} {netLabel} ERR] {ex.Message}"); }
             finally { _btnSolFetchInfo.Enabled = true; }
         }
 
@@ -1438,7 +1678,8 @@ namespace decent_tallysafe_csharp
                 AppendLog("=================================================");
 
                 _lastEvmRawTxHex = res.RawSignedTxHex;
-                _btnEvmBroadcast.Enabled = true;
+                UpdateBroadcastButtonVisual(_btnEvmBroadcast, true, isTest);
+
             }
             catch (Exception ex) { AppendLog($"[EVM ERR] {ex.Message}"); }
         }
@@ -1528,7 +1769,8 @@ namespace decent_tallysafe_csharp
                 AppendLog("==================================================");
 
                 _lastUtxoRawTxHex = res.RawSignedTxHex;
-                _btnUtxoBroadcast.Enabled = true;
+                UpdateBroadcastButtonVisual(_btnUtxoBroadcast, true, req.IsTestnet);
+
             }
             catch (Exception ex) { AppendLog($"[UTXO ERR] {ex.Message}"); }
         }
@@ -1571,7 +1813,7 @@ namespace decent_tallysafe_csharp
                 AppendLog("==================================================");
 
                 _lastGppOrderCsv = res.BroadcastOrderCsv;
-                _btnGppBroadcast.Enabled = true;
+                UpdateBroadcastButtonVisual(_btnGppBroadcast, true, isTest);
             }
             catch (Exception ex) { AppendLog($"[GPP ERR] {ex.Message}"); }
         }
@@ -1727,7 +1969,8 @@ namespace decent_tallysafe_csharp
                 AppendLog("=================================================");
 
                 _lastSolRawTxBase64 = res.RawSignedTxBase64;
-                _btnSolBroadcast.Enabled = true;
+                UpdateBroadcastButtonVisual(_btnSolBroadcast, true, isTest);
+
             }
             catch (Exception ex) { AppendLog($"[SOL ERR] {ex.Message}"); }
             finally { _btnSolSign.Enabled = _client.IsOpen; }
@@ -1748,7 +1991,8 @@ namespace decent_tallysafe_csharp
                 AppendLog(b.Success ? $"[EVM BROADCAST OK] TxHash: {b.TxIdOrResponse}" : $"[EVM BROADCAST FAIL] {b.TxIdOrResponse}");
             }
             catch (Exception ex) { AppendLog($"[EVM BROADCAST ERR] {ex.Message}"); }
-            finally { _btnEvmBroadcast.Enabled = true; }
+            finally { UpdateBroadcastButtonVisual(_btnEvmBroadcast, !string.IsNullOrWhiteSpace(_lastEvmRawTxHex), _cmbEvmNetwork.SelectedIndex == 1); }
+
         }
         private async Task BroadcastLastUtxoAsync()
         {
@@ -1765,7 +2009,8 @@ namespace decent_tallysafe_csharp
                 AppendLog(b.Success ? $"[UTXO BROADCAST OK] TxId: {b.TxIdOrResponse}" : $"[UTXO BROADCAST FAIL] {b.TxIdOrResponse}");
             }
             catch (Exception ex) { AppendLog($"[UTXO BROADCAST ERR] {ex.Message}"); }
-            finally { _btnUtxoBroadcast.Enabled = true; }
+            finally { UpdateBroadcastButtonVisual(_btnUtxoBroadcast, !string.IsNullOrWhiteSpace(_lastUtxoRawTxHex), _cmbUtxoNetwork.SelectedIndex == 1); }
+
         }
         private async Task BroadcastLastGppAsync()
         {
@@ -1778,7 +2023,7 @@ namespace decent_tallysafe_csharp
                 AppendLog(b.Success ? $"[GPP BROADCAST OK] {b.TxIdOrResponse}" : $"[GPP BROADCAST FAIL] {b.TxIdOrResponse}");
             }
             catch (Exception ex) { AppendLog($"[GPP BROADCAST ERR] {ex.Message}"); }
-            finally { _btnGppBroadcast.Enabled = true; }
+            finally { UpdateBroadcastButtonVisual(_btnGppBroadcast, !string.IsNullOrWhiteSpace(_lastGppOrderCsv), _cmbGppNetwork.SelectedIndex == 1); }
         }
         private async Task BroadcastLastSolAsync()
         {
@@ -1792,7 +2037,7 @@ namespace decent_tallysafe_csharp
                 AppendLog(b.Success ? $"[SOL BROADCAST OK] TxSig: {b.TxIdOrResponse}" : $"[SOL BROADCAST FAIL] {b.TxIdOrResponse}");
             }
             catch (Exception ex) { AppendLog($"[SOL BROADCAST ERR] {ex.Message}"); }
-            finally { _btnSolBroadcast.Enabled = true; }
+            finally { UpdateBroadcastButtonVisual(_btnSolBroadcast, !string.IsNullOrWhiteSpace(_lastSolRawTxBase64), _cmbSolNetwork.SelectedIndex == 1); }
         }
 
         // ZKP - nnmod251
@@ -1903,25 +2148,37 @@ namespace decent_tallysafe_csharp
             finally { _btnZklSign.Enabled = _client.IsOpen; }
         }
 
-
         private void RefreshComPorts()
         {
             _cmbPorts.Items.Clear();
-            _cmbPorts.Items.AddRange(SerialPort.GetPortNames());
-            if (_cmbPorts.Items.Count > 0) _cmbPorts.SelectedIndex = 0;
 
             if (_cmbTransport.SelectedIndex == 0)
             {
                 var hids = TallySafeSerialClient.EnumerateTallySafeHidDevices();
                 AppendLog($"[HID SCAN] Found {hids.Count} TallySafe/TallyGate Custom HID interface(s).");
+
+                for (int i = 0; i < hids.Count; i++)
+                {
+                    _cmbPorts.Items.Add($"HID #{i + 1}");
+                }
+
+                if (_cmbPorts.Items.Count > 0) _cmbPorts.SelectedIndex = 0;
+            }
+            else
+            {
+                _cmbPorts.Items.AddRange(SerialPort.GetPortNames());
+                if (_cmbPorts.Items.Count > 0) _cmbPorts.SelectedIndex = 0;
             }
         }
+
+
         private void SetConnectedUi(bool connected)
         {
             _btnConnect.Text = connected ? "Disconnect" : "Connect";
             _cmbTransport.Enabled = !connected;
+
             bool isCom = (_cmbTransport.SelectedIndex == 1);
-            _cmbPorts.Enabled = !connected && isCom;
+            _cmbPorts.Enabled = !connected;
             _cmbBaud.Enabled = !connected && isCom;
 
             _btnPing.Enabled = connected;

@@ -71,9 +71,8 @@ namespace decent_tallysafe_csharp
             {
                 Timeout = TimeSpan.FromSeconds(25)
             };
-            // Standard desktop browser User-Agent avoids datacenter/VPS 403 blocks on dRPC/PublicNode
-            client.DefaultRequestHeaders.UserAgent.ParseAdd(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+            // Identify honestly as a native desktop client so RPC WAFs don't expect browser Sec-Fetch-* headers
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("TallySafe-Testbench/1.0");
             return client;
         }
 
