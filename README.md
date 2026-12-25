@@ -19,9 +19,9 @@ This repository provides a Windows desktop reference implementation demonstratin
 ### Supported Asset Families & Curves
 1. **EVM (`ETH`, `BNB`, `ETC`)** — `secp256k1` (RFC 6979 deterministic ECDSA, EIP-1559 Type-2 transaction assembly & `yParity` recovery).
 2. **UTXO (`BTC`, `LTC`)** — `secp256k1` (RFC 6979 deterministic ECDSA, Native SegWit `P2WPKH` BIP-143 sighash & witness serialization).
-3. **GPP (`TLC`, `2ZR`)** — `secp256r1` / NIST P-256 (RFC 6979 deterministic ECDSA, TallyBox identity derivation & DAG order assembly).
-4. **Solana & SPL (`SOL`, `USDC`, `EURC`, `USDT`)** — `ed25519` (RFC 8032 EdDSA, Associated Token Account derivation & SPL transfer assembly).
-5. **ZKL (`AZM`)** — `nnmod251` (`zklock168` modular neural network over $\mathbb{F}_{251}$, deterministic session lock `publock~` rotation & blinded spend signing).
+3. **Solana & SPL (`SOL`, `USDC`, `EURC`, `USDT`)** — `ed25519` (RFC 8032 EdDSA, Associated Token Account derivation & SPL transfer assembly).
+4. **ZKL (`AZM`)** — `nnmod251` (`zklock168` modular neural network over $\mathbb{F}_{251}$, deterministic session lock `publock~` rotation & blinded spend signing).
+5. **GPP (`GPP`, `2ZR`, `IRR`)** — `secp256r1` / NIST P-256 (RFC 6979 deterministic ECDSA, TallyBox identity derivation & DAG order assembly).
 
 ---
 
@@ -32,10 +32,11 @@ This repository provides a Windows desktop reference implementation demonstratin
 | `Form1.cs` | Main WinForms test bench UI, transport selector, multi-account switcher (`Acct #`), live exchange rate display, and protocol console. |
 | `TallySafeSerialClient.cs` | Unified Windows Native Custom HID (`hid.dll`) and Serial COM framing client. |
 | `TallySafeCrypto.cs` | Host-side cryptographic primitives (SHA-256, Hash160, Bech32 SegWit encoding, `secp256k1` / `secp256r1` / `ed25519` verification). |
+| `TallyBoxEndpointManager.cs` | Auto-generates and reads tallybox_wallet_endpoints.xml on first launch so endpoints can be customized without recompiling. |
 | `TallySafeBroadcaster.cs` | Live RPC / REST balance, nonce, UTXO, blockhash, and raw transaction broadcast helpers. |
 | `TxBuilderEvm.cs` | EIP-1559 transaction builder and signature assembler for `ETH`, `BNB`, and `ETC`. |
 | `TxBuilderUtxo.cs` | Native SegWit (`P2WPKH`) multi-input transaction builder for `BTC` and `LTC`. |
-| `TxBuilderGpp.cs` | `secp256r1` identity and DAG order builder for `TLC` and `2ZR`. |
+| `TxBuilderGpp.cs` | `secp256r1` unified boxB... derivation and DAG order assembly for `GPP`, `IRR`, and `2ZR`. |
 | `TxBuilderSol.cs` | Native `SOL` and SPL token (`USDC`, `EURC`, `USDT`) transaction builder and ATA helper. |
 | `TxBuilderZkl.cs` | `nnmod251` (`zklock168`) session lock and spend builder for `AZM`. |
 | `PROTOCOL.md` | Full command reference for `BIOS` (`0x08000000`) and `FIRM` (`0x08004000`). |

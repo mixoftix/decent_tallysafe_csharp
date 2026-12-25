@@ -1,15 +1,15 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using System.Net.Http;
+using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
-using static System.Net.WebRequestMethods;
-using static System.Windows.Forms.VisualStyles.VisualStyleElement.Tab;
 
 namespace decent_tallysafe_csharp
 {
-
     public sealed class CoinExchangeQuote
     {
         public string Symbol { get; init; } = "";
@@ -18,6 +18,7 @@ namespace decent_tallysafe_csharp
         public decimal PriceUsdc { get; init; }
         public DateTime UpdatedAt { get; init; } = DateTime.Now;
     }
+
     public sealed class BroadcastResult
     {
         public bool Success { get; init; }
@@ -41,6 +42,7 @@ namespace decent_tallysafe_csharp
         public decimal PriMaxFee { get; init; }
         public decimal PriPrioFee { get; init; }
     }
+
     public sealed class UtxoItemInfo
     {
         public string TxId { get; init; } = "";
@@ -49,15 +51,17 @@ namespace decent_tallysafe_csharp
         public bool Confirmed { get; init; }
         public string ToWireToken() => $"{TxId}:{Vout}:{ValueSat}";
     }
+
     public sealed class UtxoFeeRatesSatPerVB
     {
         public ulong Economy { get; init; }
         public ulong Standard { get; init; }
         public ulong Priority { get; init; }
     }
+
     public static class TallySafeBroadcaster
     {
-
+        public static TallyBoxEndpointManager Endpoints { get; } = new();
         private static readonly HttpClient Http = CreateHttpClient();
 
         private static HttpClient CreateHttpClient()
@@ -71,138 +75,28 @@ namespace decent_tallysafe_csharp
             {
                 Timeout = TimeSpan.FromSeconds(25)
             };
-            // Identify honestly as a native desktop client so RPC WAFs don't expect browser Sec-Fetch-* headers
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("TallySafe-Testbench/1.0");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("TallySafe-Testbench/3.0");
             return client;
         }
 
         // =====================================================================
-        // 4. ACCOUNT INFO FETCHER (Single-call JSON-RPC batch on the SAME URL)
+        // 1. FAMILY 1: UTXO (BTC / LTC) — XML-DRIVEN ENDPOINTS
         // =====================================================================
-        public static async Task<(ulong Nonce, decimal BalanceNative, EvmFeeRatesGwei Fees)> FetchEvmAccountAndFeesAsync(
-            string coinTag,
-            bool isTestnet,
-            string address)
+        public static string GetUtxoBaseApiUrl(string coinTag, bool isTestnet)
         {
-            string rpcUrl = GetDefaultEvmRpcUrl(coinTag, isTestnet);
-            bool isEtc = coinTag.Equals("etc", StringComparison.OrdinalIgnoreCase);
-
-            var batch = new List<object>
-            {
-                new { jsonrpc = "2.0", method = "eth_getTransactionCount", @params = new object[] { address, "pending" }, id = 1 },
-                new { jsonrpc = "2.0", method = "eth_getBalance", @params = new object[] { address, "latest" }, id = 2 },
-                new { jsonrpc = "2.0", method = "eth_gasPrice", @params = Array.Empty<object>(), id = 3 }
-            };
-            if (!isEtc)
-            {
-                batch.Add(new { jsonrpc = "2.0", method = "eth_maxPriorityFeePerGas", @params = Array.Empty<object>(), id = 4 });
-            }
-
-            string json = JsonSerializer.Serialize(batch);
-            using var content = new StringContent(json, Encoding.UTF8);
-            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
-
-            using var resp = await Http.PostAsync(rpcUrl, content);
-            string respText = await resp.Content.ReadAsStringAsync();
-
-            if (!resp.IsSuccessStatusCode)
-            {
-                string preview = respText.Length > 120 ? respText[..120] : respText;
-                throw new InvalidOperationException($"HTTP {(int)resp.StatusCode} from {rpcUrl} -> {preview}");
-            }
-
-            using var doc = JsonDocument.Parse(respText);
-            string nonceHex = "0x0", balHex = "0x0", gasPriceHex = "0x3b9aca00", prioHex = "0x3b9aca00";
-
-            foreach (var item in doc.RootElement.EnumerateArray())
-            {
-                int id = item.GetProperty("id").GetInt32();
-                if (item.TryGetProperty("error", out _)) continue;
-                string res = item.GetProperty("result").GetString() ?? "0x0";
-                if (id == 1) nonceHex = res;
-                else if (id == 2) balHex = res;
-                else if (id == 3) gasPriceHex = res;
-                else if (id == 4) prioHex = res;
-            }
-
-            ulong nonce = Convert.ToUInt64(nonceHex.StartsWith("0x") ? nonceHex[2..] : nonceHex, 16);
-            System.Numerics.BigInteger wei = System.Numerics.BigInteger.Parse(
-                "0" + (balHex.StartsWith("0x") ? balHex[2..] : balHex),
-                System.Globalization.NumberStyles.HexNumber);
-            decimal nativeBal = (decimal)wei / 1_000_000_000_000_000_000m;
-
-            ulong gasPriceWei = Convert.ToUInt64(gasPriceHex.StartsWith("0x") ? gasPriceHex[2..] : gasPriceHex, 16);
-            ulong prioWei = isEtc ? 0UL : Convert.ToUInt64(prioHex.StartsWith("0x") ? prioHex[2..] : prioHex, 16);
-
-            decimal gasGwei = Math.Max(1m, Math.Round((decimal)gasPriceWei / 1_000_000_000m, 2));
-            decimal prioGwei = isEtc ? 0m : Math.Clamp(Math.Round((decimal)prioWei / 1_000_000_000m, 2), 1m, 25m);
-
-            EvmFeeRatesGwei fees;
-            if (isEtc)
-            {
-                fees = new EvmFeeRatesGwei
-                {
-                    EcoMaxFee = Math.Max(1m, Math.Ceiling(gasGwei)),
-                    EcoPrioFee = 0m,
-                    StdMaxFee = Math.Max(1m, Math.Ceiling(gasGwei * 1.15m)),
-                    StdPrioFee = 0m,
-                    PriMaxFee = Math.Max(2m, Math.Ceiling(gasGwei * 1.40m)),
-                    PriPrioFee = 0m
-                };
-            }
-
-            else if (coinTag.Equals("bnb", StringComparison.OrdinalIgnoreCase))
-            {
-                decimal eco = Math.Max(1m, Math.Ceiling(gasGwei));
-                decimal std = Math.Max(1m, Math.Ceiling(gasGwei * 1.15m));
-                decimal pri = Math.Max(2m, Math.Ceiling(gasGwei * 1.40m));
-                fees = new EvmFeeRatesGwei
-                {
-                    EcoMaxFee = eco,
-                    EcoPrioFee = eco,
-                    StdMaxFee = std,
-                    StdPrioFee = std,
-                    PriMaxFee = pri,
-                    PriPrioFee = pri
-                };
-            }
-            else // ETH
-            {
-                decimal baseApprox = Math.Max(1m, gasGwei - prioGwei);
-                decimal ecoP = Math.Max(1m, Math.Floor(prioGwei));
-                decimal stdP = Math.Max(1m, Math.Ceiling(prioGwei));
-                decimal priP = Math.Max(2m, Math.Ceiling(prioGwei * 1.5m));
-                fees = new EvmFeeRatesGwei
-                {
-                    EcoMaxFee = Math.Ceiling(baseApprox * 1.15m) + ecoP,
-                    EcoPrioFee = ecoP,
-                    StdMaxFee = Math.Ceiling(baseApprox * 1.35m) + stdP,
-                    StdPrioFee = stdP,
-                    PriMaxFee = Math.Ceiling(baseApprox * 1.75m) + priP,
-                    PriPrioFee = priP
-                };
-            }
-
-            return (nonce, nativeBal, fees);
+            string url = Endpoints.GetFamilyEndpointUrl(isTestnet, "utxo", coinTag);
+            if (string.IsNullOrWhiteSpace(url))
+                throw new InvalidOperationException($"Missing UTXO endpoint for '{coinTag}' in {Endpoints.XmlPath}");
+            return url.TrimEnd('/');
         }
-        private static string GetUtxoBaseApiUrl(string coinTag, bool isTestnet)
-        {
-            return (coinTag.ToLowerInvariant(), isTestnet) switch
-            {
-                ("btc", false) => string.Concat("https://", "mempool.space", "/api"),
-                ("btc", true) => string.Concat("https://", "mempool.space", "/testnet4/api"),
-                ("ltc", false) => string.Concat("https://", "litecoinspace.org", "/api"),
-                ("ltc", true) => string.Concat("https://", "litecoinspace.org", "/testnet/api"),
-                _ => throw new ArgumentException($"Unsupported UTXO coin: {coinTag}")
-            };
-        }
+
         public static async Task<(List<UtxoItemInfo> AllUtxos, ulong TotalAllSat, UtxoFeeRatesSatPerVB Fees)> FetchUtxosAndFeesAsync(
             string coinTag,
             bool isTestnet,
             string address)
         {
             string baseApi = GetUtxoBaseApiUrl(coinTag, isTestnet);
-            string utxoUrl = $"{baseApi}/address/{address}/utxo";
+            string utxoUrl = $"{baseApi}/address/{address.Trim()}/utxo";
             string feeUrl = $"{baseApi}/v1/fees/recommended";
 
             using var req = new HttpRequestMessage(HttpMethod.Get, utxoUrl);
@@ -255,29 +149,7 @@ namespace decent_tallysafe_csharp
 
             return (allUtxos, totalAll, fees);
         }
-        public static async Task<string> FetchGppBalanceAsync(
-            string graphFromDomain,
-            string walletAddress,
-            string tokenSymbolUpper,
-            string protocol = "http")
-        {
-            string url = $"{protocol}://{graphFromDomain.Trim()}/dmz_dw.asmx/ledger_history";
-            string form = $"app_name=tallybox&app_version=2.0&in_graph={Uri.EscapeDataString(graphFromDomain.Trim())}&wallet_address={Uri.EscapeDataString(walletAddress)}";
-            using var content = new StringContent(form, Encoding.UTF8, "application/x-www-form-urlencoded");
-            using var resp = await Http.PostAsync(url, content);
-            resp.EnsureSuccessStatusCode();
-            string[] parts = (await resp.Content.ReadAsStringAsync()).Split('~');
 
-            for (int i = 6; i < parts.Length - 1; i += 2)
-            {
-                if (string.Equals(parts[i], tokenSymbolUpper, StringComparison.OrdinalIgnoreCase) &&
-                    decimal.TryParse(parts[i + 1], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out decimal bal))
-                {
-                    return bal.ToString("0.00000000", System.Globalization.CultureInfo.InvariantCulture);
-                }
-            }
-            return "0.00000000";
-        }
         public static (ulong FeeSat, int VBytes, bool HasChangeOutput) CalculateUtxoFee(
             int inputCount,
             ulong totalSelectedInSat,
@@ -298,24 +170,144 @@ namespace decent_tallysafe_csharp
             return (fee1Out, vBytes1Out, false);
         }
 
+        public static async Task<BroadcastResult> BroadcastUtxoAsync(
+            string coinTag,
+            bool isTestnet,
+            string signedRawTxHex,
+            string? customEndpointUrl = null)
+        {
+            string url = string.IsNullOrWhiteSpace(customEndpointUrl)
+                ? $"{GetUtxoBaseApiUrl(coinTag, isTestnet)}/tx"
+                : customEndpointUrl.Trim();
+
+            using var content = new StringContent(signedRawTxHex.Trim(), Encoding.UTF8, "text/plain");
+            using var resp = await Http.PostAsync(url, content);
+            string respText = (await resp.Content.ReadAsStringAsync()).Trim();
+
+            return new BroadcastResult
+            {
+                Success = resp.IsSuccessStatusCode,
+                TxIdOrResponse = respText,
+                EndpointUsed = url
+            };
+        }
         // =====================================================================
-        // 1. SINGLE EVM RPC URL (Used for BOTH Account Fetch & Raw Tx Broadcast)
+        // 2. FAMILY 2: EVM (ETH / BNB / ETC) — XML-DRIVEN ENDPOINTS
         // =====================================================================
         public static string GetDefaultEvmRpcUrl(string coinTag, bool isTestnet)
         {
-            string host = (coinTag.ToLowerInvariant(), isTestnet) switch
-            {
-                ("eth", false) => string.Join(".", "ethereum-rpc", "publicnode", "com"),
-                ("eth", true) => string.Join(".", "ethereum-sepolia-rpc", "publicnode", "com"),
-                ("bnb", false) => string.Join(".", "bsc-dataseed", "bnbchain", "org"),
-                ("bnb", true) => string.Join(".", "data-seed-prebsc-1-s1", "bnbchain", "org") + ":8545",
-                ("etc", false) => string.Join(".", "etc", "etcdesktop", "com"),
-                ("etc", true) => string.Join(".", "rpc", "mordor", "etccooperative", "org"),
-                _ => throw new ArgumentException($"Unsupported EVM coin tag: {coinTag}")
-            };
-
-            return "https://" + host;
+            string url = Endpoints.GetFamilyEndpointUrl(isTestnet, "evm", coinTag);
+            if (string.IsNullOrWhiteSpace(url))
+                throw new InvalidOperationException($"Missing EVM RPC endpoint for '{coinTag}' in {Endpoints.XmlPath}");
+            return url;
         }
+
+        public static async Task<(ulong Nonce, decimal BalanceNative, EvmFeeRatesGwei Fees)> FetchEvmAccountAndFeesAsync(
+            string coinTag,
+            bool isTestnet,
+            string address)
+        {
+            string rpcUrl = GetDefaultEvmRpcUrl(coinTag, isTestnet);
+            bool isEtc = coinTag.Equals("etc", StringComparison.OrdinalIgnoreCase);
+
+            var batch = new List<object>
+            {
+                new { jsonrpc = "2.0", method = "eth_getTransactionCount", @params = new object[] { address.Trim(), "pending" }, id = 1 },
+                new { jsonrpc = "2.0", method = "eth_getBalance", @params = new object[] { address.Trim(), "latest" }, id = 2 },
+                new { jsonrpc = "2.0", method = "eth_gasPrice", @params = Array.Empty<object>(), id = 3 }
+            };
+            if (!isEtc)
+            {
+                batch.Add(new { jsonrpc = "2.0", method = "eth_maxPriorityFeePerGas", @params = Array.Empty<object>(), id = 4 });
+            }
+
+            string json = JsonSerializer.Serialize(batch);
+            using var content = new StringContent(json, Encoding.UTF8);
+            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+
+            using var resp = await Http.PostAsync(rpcUrl, content);
+            string respText = await resp.Content.ReadAsStringAsync();
+
+            if (!resp.IsSuccessStatusCode)
+            {
+                string preview = respText.Length > 120 ? respText[..120] : respText;
+                throw new InvalidOperationException($"HTTP {(int)resp.StatusCode} from {rpcUrl} -> {preview}");
+            }
+
+            using var doc = JsonDocument.Parse(respText);
+            string nonceHex = "0x0", balHex = "0x0", gasPriceHex = "0x3b9aca00", prioHex = "0x3b9aca00";
+
+            foreach (var item in doc.RootElement.EnumerateArray())
+            {
+                int id = item.GetProperty("id").GetInt32();
+                if (item.TryGetProperty("error", out _)) continue;
+                string res = item.GetProperty("result").GetString() ?? "0x0";
+                if (id == 1) nonceHex = res;
+                else if (id == 2) balHex = res;
+                else if (id == 3) gasPriceHex = res;
+                else if (id == 4) prioHex = res;
+            }
+
+            ulong nonce = Convert.ToUInt64(nonceHex.StartsWith("0x") ? nonceHex[2..] : nonceHex, 16);
+            BigInteger wei = BigInteger.Parse(
+                "0" + (balHex.StartsWith("0x") ? balHex[2..] : balHex),
+                NumberStyles.HexNumber);
+            decimal nativeBal = (decimal)wei / 1_000_000_000_000_000_000m;
+
+            ulong gasPriceWei = Convert.ToUInt64(gasPriceHex.StartsWith("0x") ? gasPriceHex[2..] : gasPriceHex, 16);
+            ulong prioWei = isEtc ? 0UL : Convert.ToUInt64(prioHex.StartsWith("0x") ? prioHex[2..] : prioHex, 16);
+
+            decimal gasGwei = Math.Max(1m, Math.Round((decimal)gasPriceWei / 1_000_000_000m, 2));
+            decimal prioGwei = isEtc ? 0m : Math.Clamp(Math.Round((decimal)prioWei / 1_000_000_000m, 2), 1m, 25m);
+
+            EvmFeeRatesGwei fees;
+            if (isEtc)
+            {
+                fees = new EvmFeeRatesGwei
+                {
+                    EcoMaxFee = Math.Max(1m, Math.Ceiling(gasGwei)),
+                    EcoPrioFee = 0m,
+                    StdMaxFee = Math.Max(1m, Math.Ceiling(gasGwei * 1.15m)),
+                    StdPrioFee = 0m,
+                    PriMaxFee = Math.Max(2m, Math.Ceiling(gasGwei * 1.40m)),
+                    PriPrioFee = 0m
+                };
+            }
+            else if (coinTag.Equals("bnb", StringComparison.OrdinalIgnoreCase))
+            {
+                decimal eco = Math.Max(1m, Math.Ceiling(gasGwei));
+                decimal std = Math.Max(1m, Math.Ceiling(gasGwei * 1.15m));
+                decimal pri = Math.Max(2m, Math.Ceiling(gasGwei * 1.40m));
+                fees = new EvmFeeRatesGwei
+                {
+                    EcoMaxFee = eco,
+                    EcoPrioFee = eco,
+                    StdMaxFee = std,
+                    StdPrioFee = std,
+                    PriMaxFee = pri,
+                    PriPrioFee = pri
+                };
+            }
+            else
+            {
+                decimal baseApprox = Math.Max(1m, gasGwei - prioGwei);
+                decimal ecoP = Math.Max(1m, Math.Floor(prioGwei));
+                decimal stdP = Math.Max(1m, Math.Ceiling(prioGwei));
+                decimal priP = Math.Max(2m, Math.Ceiling(prioGwei * 1.5m));
+                fees = new EvmFeeRatesGwei
+                {
+                    EcoMaxFee = Math.Ceiling(baseApprox * 1.15m) + ecoP,
+                    EcoPrioFee = ecoP,
+                    StdMaxFee = Math.Ceiling(baseApprox * 1.35m) + stdP,
+                    StdPrioFee = stdP,
+                    PriMaxFee = Math.Ceiling(baseApprox * 1.75m) + priP,
+                    PriPrioFee = priP
+                };
+            }
+
+            return (nonce, nativeBal, fees);
+        }
+
         public static async Task<BroadcastResult> BroadcastEvmAsync(
             string coinTag,
             bool isTestnet,
@@ -362,116 +354,17 @@ namespace decent_tallysafe_csharp
 
             return new BroadcastResult { Success = true, TxIdOrResponse = txHash, EndpointUsed = rpcUrl };
         }
-
         // =====================================================================
-        // 2. UTXO BROADCAST (BTC / LTC raw witness tx hex -> text/plain POST)
-        // =====================================================================
-        public static string GetDefaultUtxoBroadcastUrl(string coinTag, bool isTestnet)
-        {
-            return (coinTag.ToLowerInvariant(), isTestnet) switch
-            {
-                ("btc", false) => string.Concat("https://mempool.space", "/api/tx"),
-                ("btc", true) => string.Concat("https://mempool.space", "/testnet4/api/tx"),
-                ("ltc", false) => string.Concat("https://litecoinspace.org", "/api/tx"),
-                ("ltc", true) => string.Concat("https://litecoinspace.org", "/testnet/api/tx"),
-                _ => throw new ArgumentException($"Unsupported UTXO coin tag: {coinTag}")
-            };
-        }
-        public static async Task<BroadcastResult> BroadcastUtxoAsync(
-            string coinTag,
-            bool isTestnet,
-            string signedRawTxHex,
-            string? customEndpointUrl = null)
-        {
-            string url = string.IsNullOrWhiteSpace(customEndpointUrl)
-                ? GetDefaultUtxoBroadcastUrl(coinTag, isTestnet)
-                : customEndpointUrl.Trim();
-
-            using var content = new StringContent(signedRawTxHex.Trim(), Encoding.UTF8, "text/plain");
-            using var resp = await Http.PostAsync(url, content);
-            string respText = (await resp.Content.ReadAsStringAsync()).Trim();
-
-            return new BroadcastResult
-            {
-                Success = resp.IsSuccessStatusCode,
-                TxIdOrResponse = respText,
-                EndpointUsed = url
-            };
-        }
-
-        // =====================================================================
-        // 3. GPP BROADCAST (Matches Python dmz_ods.asmx/order_accept protocol)
-        // =====================================================================
-        private static readonly Dictionary<string, string> GraphOdsHosts = new(StringComparer.OrdinalIgnoreCase)
-        {
-            ["gpp_mars.mixoftix.net"] = "gpp_mars_ws.mixoftix.net",
-            ["gpp_venus.mixoftix.net"] = "gpp_venus_ws.mixoftix.net",
-            ["gpp_pluto.mixoftix.net"] = "gpp_pluto_ws.mixoftix.net"
-        };
-        public static string ResolveGppOrderAcceptUrl(string graphFromDomain, string protocol = "http", string? customOdsHost = null)
-        {
-            string host;
-            if (!string.IsNullOrWhiteSpace(customOdsHost))
-            {
-                host = customOdsHost.Trim();
-            }
-            else if (GraphOdsHosts.TryGetValue(graphFromDomain.Trim(), out var mapped))
-            {
-                host = mapped;
-            }
-            else
-            {
-                // Fallback rule: insert "_ws" before the first dot (e.g., gpp_xyz.mixoftix.net -> gpp_xyz_ws.mixoftix.net)
-                int dotIdx = graphFromDomain.IndexOf('.');
-                host = dotIdx > 0
-                    ? graphFromDomain.Insert(dotIdx, "_ws")
-                    : graphFromDomain.Trim();
-            }
-
-            return $"{protocol}://{host}/dmz_ods.asmx/order_accept";
-        }
-        public static async Task<BroadcastResult> BroadcastGppAsync(
-            string broadcastOrderCsv,
-            string protocol = "http",
-            string? customOdsHost = null)
-        {
-            string[] parts = broadcastOrderCsv.Trim().Split('~');
-            if (parts.Length < 22)
-                throw new ArgumentException("Invalid GPP BroadcastOrderCsv format (expected 22 tilde-delimited fields).");
-
-            string graphFrom = parts[3];
-
-            // Match Python _perform_broadcast: URL-encode only parts[19] (the_sign) inside order_csv
-            parts[19] = Uri.EscapeDataString(parts[19]);
-            string quotedOrderCsv = string.Join("~", parts);
-
-            string url = ResolveGppOrderAcceptUrl(graphFrom, protocol, customOdsHost);
-            string formBody = $"app_name=tallybox&app_version=2.0&order_csv={quotedOrderCsv}";
-
-            using var content = new StringContent(formBody, Encoding.UTF8, "application/x-www-form-urlencoded");
-            using var resp = await Http.PostAsync(url, content);
-            string respText = (await resp.Content.ReadAsStringAsync()).Trim();
-
-            bool ok = resp.IsSuccessStatusCode && respText.StartsWith("pending~200~", StringComparison.OrdinalIgnoreCase);
-
-            return new BroadcastResult
-            {
-                Success = ok,
-                TxIdOrResponse = respText,
-                EndpointUsed = url
-            };
-        }
-
-        // =====================================================================
-        // 4. SOL BROADCAST 
+        // 3. FAMILY 3: SOLANA (SOL / SPL) — XML-DRIVEN ENDPOINTS
         // =====================================================================
         public static string GetDefaultSolRpcUrl(bool isTestnet)
         {
-            string host = isTestnet
-                ? string.Join(".", "api", "devnet", "solana", "com")
-                : string.Join(".", "api", "mainnet-beta", "solana", "com");
-            return "https://" + host;
+            string url = Endpoints.GetFamilyEndpointUrl(isTestnet, "sol");
+            if (string.IsNullOrWhiteSpace(url))
+                throw new InvalidOperationException($"Missing Solana RPC endpoint in {Endpoints.XmlPath}");
+            return url;
         }
+
         public static async Task<(ulong BalanceLamports, string RecentBlockhash)> FetchSolAccountAndBlockhashAsync(
             bool isTestnet,
             string addressBase58)
@@ -479,7 +372,7 @@ namespace decent_tallysafe_csharp
             string rpcUrl = GetDefaultSolRpcUrl(isTestnet);
             var batch = new object[]
             {
-                new { jsonrpc = "2.0", id = 1, method = "getBalance", @params = new object[] { addressBase58 } },
+                new { jsonrpc = "2.0", id = 1, method = "getBalance", @params = new object[] { addressBase58.Trim() } },
                 new { jsonrpc = "2.0", id = 2, method = "getLatestBlockhash", @params = new object[] { new { commitment = "finalized" } } }
             };
 
@@ -511,6 +404,7 @@ namespace decent_tallysafe_csharp
 
             return (lamports, blockhash);
         }
+
         public static async Task<(bool Exists, ulong RawUnits, string UiAmountString)> FetchSolSplTokenBalanceAsync(
             bool isTestnet,
             string ataAddressBase58)
@@ -536,7 +430,6 @@ namespace decent_tallysafe_csharp
             using var doc = JsonDocument.Parse(respText);
             if (doc.RootElement.TryGetProperty("error", out _))
             {
-                // RPC returns error -32602 ("could not find account") when ATA is not initialized on-chain
                 return (false, 0UL, "0.000000");
             }
 
@@ -549,50 +442,21 @@ namespace decent_tallysafe_csharp
             return (true, ulong.Parse(amountStr), uiStr);
         }
 
-        public static async Task<decimal> FetchSolUsdPriceAsync()
+        public static async Task<BroadcastResult> BroadcastSolAsync(
+            bool isTestnet,
+            string signedTxBase64)
         {
-            try
-            {
-                string url = "https://binance.com";
-                using var resp = await Http.GetAsync(url);
-                if (resp.IsSuccessStatusCode)
-                {
-                    using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
-                    string? priceStr = doc.RootElement.GetProperty("price").GetString();
-                    if (decimal.TryParse(priceStr, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out decimal p) && p > 0m)
-                        return p;
-                }
-            }
-            catch { }
-
-            try
-            {
-                string url = "https://coingecko.com";
-                using var resp = await Http.GetAsync(url);
-                if (resp.IsSuccessStatusCode)
-                {
-                    using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
-                    decimal p = doc.RootElement.GetProperty("solana").GetProperty("usd").GetDecimal();
-                    if (p > 0m) return p;
-                }
-            }
-            catch { }
-
-            return 150m; // Safe fallback if offline or rate-limited
-        }
-
-
-        public static async Task<BroadcastResult> RequestSolDevnetAirdropAsync(
-            string addressBase58,
-            ulong lamports = 1_000_000_000UL)
-        {
-            string rpcUrl = GetDefaultSolRpcUrl(isTestnet: true);
+            string rpcUrl = GetDefaultSolRpcUrl(isTestnet);
             var body = new
             {
                 jsonrpc = "2.0",
                 id = 1,
-                method = "requestAirdrop",
-                @params = new object[] { addressBase58, lamports }
+                method = "sendTransaction",
+                @params = new object[]
+                {
+                    signedTxBase64.Trim(),
+                    new { encoding = "base64", preflightCommitment = "confirmed" }
+                }
             };
 
             using var content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8);
@@ -608,59 +472,107 @@ namespace decent_tallysafe_csharp
             if (doc.RootElement.TryGetProperty("error", out var err))
                 return new BroadcastResult { Success = false, TxIdOrResponse = err.ToString(), EndpointUsed = rpcUrl };
 
-            string sig = doc.RootElement.GetProperty("result").GetString() ?? respText;
-            return new BroadcastResult { Success = true, TxIdOrResponse = sig, EndpointUsed = rpcUrl };
+            string txSig = doc.RootElement.GetProperty("result").GetString() ?? respText;
+            return new BroadcastResult { Success = true, TxIdOrResponse = txSig, EndpointUsed = rpcUrl };
         }
-        public static async Task<BroadcastResult> BroadcastSolAsync(
-        bool isTestnet,
-        string signedTxBase64)
+        // =====================================================================
+        // 4. FAMILY 5: GPP (TLC / 2ZR) — XML-DRIVEN GRAPH & ODS ENDPOINTS
+        // =====================================================================
+        public static List<GppGraphInfo> GetAvailableGppGraphs(bool isTestnet, string coinTag = "")
+        {
+            return Endpoints.GetGppGraphs(isTestnet, coinTag);
+        }
+
+        public static string ResolveGppOdsHost(string graphFromDomain, bool isTestnet = false, string? customOdsHost = null)
+        {
+            if (!string.IsNullOrWhiteSpace(customOdsHost))
+                return customOdsHost.Trim();
+
+            string clean = graphFromDomain.Trim();
+            foreach (var g in Endpoints.GetGppGraphs(isTestnet))
             {
-                string rpcUrl = GetDefaultSolRpcUrl(isTestnet);
-                var body = new
-                {
-                    jsonrpc = "2.0",
-                    id = 1,
-                    method = "sendTransaction",
-                    @params = new object[]
-                    {
-                        signedTxBase64.Trim(),
-                        new { encoding = "base64", preflightCommitment = "confirmed" }
-                    }
-                };
-
-                using var content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8);
-                content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
-
-                using var resp = await Http.PostAsync(rpcUrl, content);
-                string respText = await resp.Content.ReadAsStringAsync();
-
-                if (!resp.IsSuccessStatusCode)
-                    return new BroadcastResult { Success = false, TxIdOrResponse = $"HTTP {(int)resp.StatusCode}: {respText}", EndpointUsed = rpcUrl };
-
-                using var doc = JsonDocument.Parse(respText);
-                if (doc.RootElement.TryGetProperty("error", out var err))
-                    return new BroadcastResult { Success = false, TxIdOrResponse = err.ToString(), EndpointUsed = rpcUrl };
-
-                string txSig = doc.RootElement.GetProperty("result").GetString() ?? respText;
-                return new BroadcastResult { Success = true, TxIdOrResponse = txSig, EndpointUsed = rpcUrl };
+                if (g.Domain.Equals(clean, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(g.OdsHost))
+                    return g.OdsHost;
             }
 
+            int dotIdx = clean.IndexOf('.');
+            return dotIdx > 0 ? clean.Insert(dotIdx, "_ws") : clean;
+        }
 
+        public static string ResolveGppOrderAcceptUrl(string graphFromDomain, bool isTestnet = false, string protocol = "https", string? customOdsHost = null)
+        {
+            string odsHost = ResolveGppOdsHost(graphFromDomain, isTestnet, customOdsHost);
+            string baseUrl = TallyBoxEndpointManager.ResolveEndpointUrl(protocol, odsHost).TrimEnd('/');
+            return $"{baseUrl}/dmz_ods.asmx/order_accept";
+        }
+
+        public static async Task<string> FetchGppBalanceAsync(
+            string graphFromDomain,
+            string walletAddress,
+            string tokenSymbolUpper,
+            string protocol = "https")
+        {
+            string baseUrl = TallyBoxEndpointManager.ResolveEndpointUrl(protocol, graphFromDomain.Trim()).TrimEnd('/');
+            string dom = baseUrl.Contains("://") ? baseUrl.Split("://", 2)[1] : baseUrl;
+            string url = $"{baseUrl}/dmz_dw.asmx/ledger_history";
+
+            string form = $"app_name=tallybox&app_version=2.0&in_graph={Uri.EscapeDataString(dom)}&wallet_address={Uri.EscapeDataString(walletAddress.Trim())}";
+            using var content = new StringContent(form, Encoding.UTF8, "application/x-www-form-urlencoded");
+            using var resp = await Http.PostAsync(url, content);
+            resp.EnsureSuccessStatusCode();
+            string[] parts = (await resp.Content.ReadAsStringAsync()).Split('~');
+
+            for (int i = 6; i < parts.Length - 1; i += 2)
+            {
+                if (string.Equals(parts[i], tokenSymbolUpper, StringComparison.OrdinalIgnoreCase) &&
+                    decimal.TryParse(parts[i + 1], NumberStyles.Any, CultureInfo.InvariantCulture, out decimal bal))
+                {
+                    return bal.ToString("0.00000000", CultureInfo.InvariantCulture);
+                }
+            }
+            return "0.00000000";
+        }
+
+        public static async Task<BroadcastResult> BroadcastGppAsync(
+            string broadcastOrderCsv,
+            bool isTestnet = false,
+            string protocol = "https",
+            string? customOdsHost = null)
+        {
+            string[] parts = broadcastOrderCsv.Trim().Split('~');
+            if (parts.Length < 22)
+                throw new ArgumentException("Invalid GPP BroadcastOrderCsv format (expected 22 tilde-delimited fields).");
+
+            string graphFrom = parts[3];
+            parts[19] = Uri.EscapeDataString(parts[19]);
+            string quotedOrderCsv = string.Join("~", parts);
+
+            string url = ResolveGppOrderAcceptUrl(graphFrom, isTestnet, protocol, customOdsHost);
+            string formBody = $"app_name=tallybox&app_version=2.0&order_csv={quotedOrderCsv}";
+
+            using var content = new StringContent(formBody, Encoding.UTF8, "application/x-www-form-urlencoded");
+            using var resp = await Http.PostAsync(url, content);
+            string respText = (await resp.Content.ReadAsStringAsync()).Trim();
+
+            bool ok = resp.IsSuccessStatusCode && respText.StartsWith("pending~200~", StringComparison.OrdinalIgnoreCase);
+
+            return new BroadcastResult
+            {
+                Success = ok,
+                TxIdOrResponse = respText,
+                EndpointUsed = url
+            };
+        }
+        // =====================================================================
+        // 5. MULTI-EXCHANGE QUOTE FETCHER — XML-DRIVEN
+        // =====================================================================
         public static async Task<CoinExchangeQuote> FetchCoinExchangeQuoteAsync(
-        string coinTag,
-        string source = "Auto",
-        Action<string>? onProgress = null)
+            string coinTag,
+            string source = "Auto",
+            Action<string>? onProgress = null)
         {
             string sym = (coinTag ?? "sol").Trim().ToUpperInvariant();
             string src = (source ?? "Auto").Replace("!", "").Trim();
-
-            string[] order = src.Equals("Auto", StringComparison.OrdinalIgnoreCase)
-                ? new[] { "MEXC", "Kraken", "CoinPaprika", "CryptoCompare", "KuCoin", "Binance" }
-                : new[] { src };
-
-            decimal usdtRate = 0m;
-            decimal usdcRate = 0m;
-            string usedSource = src;
 
             if (sym == "USDT")
             {
@@ -677,16 +589,25 @@ namespace decent_tallysafe_csharp
                 };
             }
 
+            List<ExchangeEndpointInfo> xmlExchanges = Endpoints.GetExchangeEndpoints();
+            var providers = src.Equals("Auto", StringComparison.OrdinalIgnoreCase)
+                ? xmlExchanges
+                : xmlExchanges.Where(e => e.Name.Equals(src, StringComparison.OrdinalIgnoreCase)).ToList();
 
-            foreach (string provider in order)
+            decimal usdtRate = 0m;
+            decimal usdcRate = 0m;
+            string usedSource = src;
+
+            foreach (var entry in providers)
             {
+                string provider = entry.Name;
+                string tmpl = entry.UrlTemplate;
                 onProgress?.Invoke($"[EXCHANGE] Querying {provider} for {sym}...");
                 try
                 {
                     if (provider.Equals("CryptoCompare", StringComparison.OrdinalIgnoreCase))
                     {
-                        string host = string.Join(".", "min-api", "cryptocompare", "com");
-                        using var resp = await Http.GetAsync("https://" + host + "/data/price?fsym=" + sym + "&tsyms=USDT,USDC");
+                        using var resp = await Http.GetAsync(tmpl.Replace("{SYM}", sym));
                         if (resp.IsSuccessStatusCode)
                         {
                             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
@@ -711,8 +632,7 @@ namespace decent_tallysafe_csharp
                         };
                         if (cpId != null)
                         {
-                            string host = string.Join(".", "api", "coinpaprika", "com");
-                            using var resp = await Http.GetAsync("https://" + host + "/v1/tickers/" + cpId);
+                            using var resp = await Http.GetAsync(tmpl.Replace("{ID}", cpId));
                             if (resp.IsSuccessStatusCode)
                             {
                                 using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
@@ -724,62 +644,40 @@ namespace decent_tallysafe_csharp
                     }
                     else if (provider.Equals("KuCoin", StringComparison.OrdinalIgnoreCase))
                     {
-                        string host = string.Join(".", "api", "kucoin", "com");
-                        string baseUrl = "https://" + host + "/api/v1/market/orderbook/level1?symbol=";
-                        using var r1 = await Http.GetAsync(baseUrl + sym + "-USDT");
+                        using var r1 = await Http.GetAsync(tmpl.Replace("{SYM}", sym).Replace("{QUOTE}", "USDT"));
                         if (r1.IsSuccessStatusCode)
                         {
                             using var doc = JsonDocument.Parse(await r1.Content.ReadAsStringAsync());
                             if (doc.RootElement.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.Object)
-                                decimal.TryParse(d.GetProperty("price").GetString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out usdtRate);
+                                decimal.TryParse(d.GetProperty("price").GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out usdtRate);
                         }
-                        using var r2 = await Http.GetAsync(baseUrl + sym + "-USDC");
+                        using var r2 = await Http.GetAsync(tmpl.Replace("{SYM}", sym).Replace("{QUOTE}", "USDC"));
                         if (r2.IsSuccessStatusCode)
                         {
                             using var doc = JsonDocument.Parse(await r2.Content.ReadAsStringAsync());
                             if (doc.RootElement.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.Object)
-                                decimal.TryParse(d.GetProperty("price").GetString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out usdcRate);
+                                decimal.TryParse(d.GetProperty("price").GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out usdcRate);
                         }
                     }
-                    else if (provider.Equals("Binance", StringComparison.OrdinalIgnoreCase))
+                    else if (provider.Equals("Binance", StringComparison.OrdinalIgnoreCase) ||
+                             provider.Equals("MEXC", StringComparison.OrdinalIgnoreCase))
                     {
-                        string host = string.Join(".", "api", "binance", "com");
-                        string baseUrl = "https://" + host + "/api/v3/ticker/price?symbol=";
-                        using var r1 = await Http.GetAsync(baseUrl + sym + "USDT");
+                        using var r1 = await Http.GetAsync(tmpl.Replace("{PAIR}", sym + "USDT"));
                         if (r1.IsSuccessStatusCode)
                         {
                             using var doc = JsonDocument.Parse(await r1.Content.ReadAsStringAsync());
-                            decimal.TryParse(doc.RootElement.GetProperty("price").GetString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out usdtRate);
+                            decimal.TryParse(doc.RootElement.GetProperty("price").GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out usdtRate);
                         }
-                        using var r2 = await Http.GetAsync(baseUrl + sym + "USDC");
+                        using var r2 = await Http.GetAsync(tmpl.Replace("{PAIR}", sym + "USDC"));
                         if (r2.IsSuccessStatusCode)
                         {
                             using var doc = JsonDocument.Parse(await r2.Content.ReadAsStringAsync());
-                            decimal.TryParse(doc.RootElement.GetProperty("price").GetString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out usdcRate);
-                        }
-                    }
-                    else if (provider.Equals("MEXC", StringComparison.OrdinalIgnoreCase))
-                    {
-                        string host = string.Join(".", "api", "mexc", "com");
-                        string baseUrl = "https://" + host + "/api/v3/ticker/price?symbol=";
-                        using var r1 = await Http.GetAsync(baseUrl + sym + "USDT");
-                        if (r1.IsSuccessStatusCode)
-                        {
-                            using var doc = JsonDocument.Parse(await r1.Content.ReadAsStringAsync());
-                            decimal.TryParse(doc.RootElement.GetProperty("price").GetString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out usdtRate);
-                        }
-                        using var r2 = await Http.GetAsync(baseUrl + sym + "USDC");
-                        if (r2.IsSuccessStatusCode)
-                        {
-                            using var doc = JsonDocument.Parse(await r2.Content.ReadAsStringAsync());
-                            decimal.TryParse(doc.RootElement.GetProperty("price").GetString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out usdcRate);
+                            decimal.TryParse(doc.RootElement.GetProperty("price").GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out usdcRate);
                         }
                     }
                     else if (provider.Equals("Kraken", StringComparison.OrdinalIgnoreCase))
                     {
-                        string host = string.Join(".", "api", "kraken", "com");
-                        string baseUrl = "https://" + host + "/0/public/Ticker?pair=";
-                        using var r1 = await Http.GetAsync(baseUrl + sym + "USDT");
+                        using var r1 = await Http.GetAsync(tmpl.Replace("{PAIR}", sym + "USDT"));
                         if (r1.IsSuccessStatusCode)
                         {
                             using var doc = JsonDocument.Parse(await r1.Content.ReadAsStringAsync());
@@ -787,13 +685,13 @@ namespace decent_tallysafe_csharp
                             {
                                 foreach (var prop in res.EnumerateObject())
                                 {
-                                    if (decimal.TryParse(prop.Value.GetProperty("c")[0].GetString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out decimal p) && p > 0m)
+                                    if (decimal.TryParse(prop.Value.GetProperty("c")[0].GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out decimal p) && p > 0m)
                                         usdtRate = p;
                                 }
                             }
                         }
                         string pair = (sym == "EURC") ? "EURCUSD" : (sym + "USDC");
-                        using var r2 = await Http.GetAsync(baseUrl + pair);
+                        using var r2 = await Http.GetAsync(tmpl.Replace("{PAIR}", pair));
                         if (r2.IsSuccessStatusCode)
                         {
                             using var doc = JsonDocument.Parse(await r2.Content.ReadAsStringAsync());
@@ -801,7 +699,7 @@ namespace decent_tallysafe_csharp
                             {
                                 foreach (var prop in res.EnumerateObject())
                                 {
-                                    if (decimal.TryParse(prop.Value.GetProperty("c")[0].GetString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out decimal p) && p > 0m)
+                                    if (decimal.TryParse(prop.Value.GetProperty("c")[0].GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out decimal p) && p > 0m)
                                         usdcRate = p;
                                 }
                             }
@@ -831,7 +729,5 @@ namespace decent_tallysafe_csharp
                 UpdatedAt = DateTime.Now
             };
         }
-
     }
 }
-

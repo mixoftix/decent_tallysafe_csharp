@@ -27,11 +27,17 @@ namespace decent_tallysafe_csharp
         public string FormattedAmount => Amount.ToString("0.00000000", CultureInfo.InvariantCulture);
         public string CompactAmount => Amount.ToString("0.########", CultureInfo.InvariantCulture);
 
+        public string GetBaseCurvePath()
+        {
+            string net = IsTestnet ? "testnet" : "mainnet";
+            return $"secp256r1|gpp|base58|{net}|{AccountIndex}";
+        }
+
         public string GetCurvePath()
         {
-            string coin = (CoinTag ?? "tlc").Trim().ToLowerInvariant();
-            string net = IsTestnet ? "testnet" : "mainnet";
-            return $"secp256r1|{coin}|base58|{net}|{AccountIndex}";
+            string coin = CoinTag.Trim().ToLowerInvariant();
+            string basePath = GetBaseCurvePath();
+            return coin == "gpp" ? basePath : $"{basePath}|{coin}";
         }
 
         public string ToWireFrame()
@@ -78,7 +84,9 @@ namespace decent_tallysafe_csharp
             byte[] md5Bytes = MD5.HashData(Encoding.UTF8.GetBytes(base58RawWallet));
             string md5Hex = TallySafeCrypto.BytesToHex(md5Bytes);
 
-            string prefix = isTestnet ? "tboxB" : "boxB";
+            //string prefix = isTestnet ? "tboxB" : "boxB";
+            string prefix = "boxB";
+
             return $"{prefix}{md5Hex[..11]}{base58RawWallet}";
         }
 
@@ -118,7 +126,9 @@ namespace decent_tallysafe_csharp
             byte[] md5Bytes = MD5.HashData(Encoding.UTF8.GetBytes(base58RawWallet));
             string md5Hex = TallySafeCrypto.BytesToHex(md5Bytes);
 
-            string prefix = isTestnet ? "tboxB" : "boxB";
+            //string prefix = isTestnet ? "tboxB" : "boxB";
+            string prefix = "boxB";
+
             string walletAddress = $"{prefix}{md5Hex[..11]}{base58RawWallet}";
             return (walletAddress, pubKeyB58);
         }

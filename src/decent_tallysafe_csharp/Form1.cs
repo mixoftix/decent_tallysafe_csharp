@@ -258,19 +258,19 @@ namespace decent_tallysafe_csharp
                 Size = new Size(996, 462)
             };
 
-            TabPage tabEvm = new("Family 1: EVM (ETH / BNB / ETC)");
-            TabPage tabUtxo = new("Family 2: UTXO (BTC / LTC)");
-            TabPage tabGpp = new("Family 3: GPP (TLC / 2ZR)");
-            TabPage tabSol = new("Family 4: SOL (Solana)");
-            TabPage tabZkl = new("Family 5: ZKL (AZM)");
+            TabPage tabUtxo = new("Family 1: UTXO (BTC / LTC)");
+            TabPage tabEvm = new("Family 2: EVM (ETH / BNB / ETC)");
+            TabPage tabSol = new("Family 3: SOL (SOL / USDC / USDT)");
+            TabPage tabZkl = new("Family 4: ZKL (AZM)");
+            TabPage tabGpp = new("Family 5: GPP (GPP / 2ZR / IRR)");
 
-            BuildEvmTab(tabEvm);
             BuildUtxoTab(tabUtxo);
-            BuildGppTab(tabGpp);
+            BuildEvmTab(tabEvm);
             BuildSolTab(tabSol);
             BuildZklTab(tabZkl);
+            BuildGppTab(tabGpp);
 
-            _tabs.TabPages.AddRange(new[] { tabEvm, tabUtxo, tabGpp, tabSol, tabZkl });
+            _tabs.TabPages.AddRange(new[] { tabUtxo, tabEvm, tabSol, tabZkl, tabGpp });
             Controls.Add(_tabs);
 
             // 3. Bottom Reconstruction & Serial Console GroupBox (996px wide)
@@ -309,31 +309,44 @@ namespace decent_tallysafe_csharp
             out TextBox txtAddr,
             out Label lblBal,
             string addrLabel = "My Address:",
-            string readBtnText = "Read My Address")
+            string readBtnText = "Read My Address",
+            ComboBox? cmbGraphFrom = null)
         {
+            bool hasGraph = cmbGraphFrom != null;
+            int yOffset = hasGraph ? 34 : 0;
+
             GroupBox grpWallet = new()
             {
                 Text = "2. My Wallet Info",
                 Location = new Point(12, 82),
-                Size = new Size(960, 98)
+                Size = new Size(960, 98 + yOffset)
             };
 
-            grpWallet.Controls.Add(new Label { Text = addrLabel, Location = new Point(15, 29), AutoSize = true });
+            if (cmbGraphFrom != null)
+            {
+                grpWallet.Controls.Add(new Label { Text = "Graph From:", Location = new Point(15, 28), AutoSize = true });
+                cmbGraphFrom.Location = new Point(105, 24);
+                cmbGraphFrom.Width = 340;
+                cmbGraphFrom.DropDownStyle = ComboBoxStyle.DropDown;
+                grpWallet.Controls.Add(cmbGraphFrom);
+            }
+
+            grpWallet.Controls.Add(new Label { Text = addrLabel, Location = new Point(15, 29 + yOffset), AutoSize = true });
             txtAddr = new()
             {
-                Location = new Point(105, 25),
+                Location = new Point(105, 25 + yOffset),
                 Width = 835,
                 ReadOnly = false,
                 Font = new Font("Consolas", 9.5f)
             };
 
-            btnRead = new() { Text = readBtnText, Location = new Point(15, 58), Size = new Size(155, 29), Enabled = false };
-            btnFetch = new() { Text = "Fetch Account Info", Location = new Point(180, 58), Size = new Size(155, 29), Enabled = true };
+            btnRead = new() { Text = readBtnText, Location = new Point(15, 58 + yOffset), Size = new Size(155, 29), Enabled = false };
+            btnFetch = new() { Text = "Fetch Account Info", Location = new Point(180, 58 + yOffset), Size = new Size(155, 29), Enabled = true };
 
             lblBal = new()
             {
                 Text = "Balance: -",
-                Location = new Point(355, 64),
+                Location = new Point(355, 64 + yOffset),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
                 ForeColor = Color.DarkBlue
@@ -621,12 +634,13 @@ namespace decent_tallysafe_csharp
             });
             tab.Controls.AddRange(new Control[] { grpNet, grpWallet, grpParams });
         }
+
         private void BuildGppTab(TabPage tab)
         {
             GroupBox grpNet = new() { Text = "1. GPP Coin & Environment", Location = new Point(12, 10), Size = new Size(845, 65) };
             grpNet.Controls.Add(new Label { Text = "Coin:", Location = new Point(15, 28), AutoSize = true });
             _cmbGppCoin = new() { Location = new Point(60, 24), Width = 100, DropDownStyle = ComboBoxStyle.DropDownList };
-            _cmbGppCoin.Items.AddRange(new object[] { "tlc", "2zr" });
+            _cmbGppCoin.Items.AddRange(new object[] { "gpp", "irr", "2zr" });
             _cmbGppCoin.SelectedIndex = 0;
 
             grpNet.Controls.Add(new Label { Text = "Environment:", Location = new Point(185, 28), AutoSize = true });
@@ -634,22 +648,21 @@ namespace decent_tallysafe_csharp
             _cmbGppNetwork.Items.AddRange(new object[] { "Mainnet", "Testnet" });
             _cmbGppNetwork.SelectedIndex = 0; // Mainnet
 
-            grpNet.Controls.Add(new Label { Text = "Note: Fixed fee; Testnet uses 'tboxB...' addresses & gpp_test.mixoftix.net.", Location = new Point(445, 28), AutoSize = true, ForeColor = Color.DimGray });
+            grpNet.Controls.Add(new Label { Text = "boxB..", Location = new Point(445, 28), AutoSize = true, ForeColor = Color.DimGray });
             grpNet.Controls.AddRange(new Control[] { _cmbGppCoin, _cmbGppNetwork });
 
-            GroupBox grpWallet = CreateMyWalletGroupBox(out _btnGppReadAddr, out _btnGppFetchInfo, out _txtGppMyAddr, out _lblGppMyBal);
+            _cmbGppGraphFrom = new();
+            GroupBox grpWallet = CreateMyWalletGroupBox(
+                out _btnGppReadAddr,
+                out _btnGppFetchInfo,
+                out _txtGppMyAddr,
+                out _lblGppMyBal,
+                cmbGraphFrom: _cmbGppGraphFrom);
 
-            GroupBox grpParams = new() { Text = "3. GPP Transfer Parameters (Fixed Fee)", Location = new Point(12, 188), Size = new Size(845, 195) };
+            GroupBox grpParams = new() { Text = "3. GPP Transfer Parameters (Fixed Fee)", Location = new Point(12, 224), Size = new Size(845, 195) };
 
-            grpParams.Controls.Add(new Label { Text = "Graph From:", Location = new Point(15, 30), AutoSize = true });
-            _cmbGppGraphFrom = new() { Location = new Point(135, 27), Width = 240, DropDownStyle = ComboBoxStyle.DropDown };
-            _cmbGppGraphFrom.Items.AddRange(new object[] { "gpp_mars.mixoftix.net", "gpp_venus.mixoftix.net", "gpp_pluto.mixoftix.net" });
-            _cmbGppGraphFrom.SelectedIndex = 0;
-
-            grpParams.Controls.Add(new Label { Text = "Graph To:", Location = new Point(405, 30), AutoSize = true });
-            _cmbGppGraphTo = new() { Location = new Point(485, 27), Width = 240, DropDownStyle = ComboBoxStyle.DropDown };
-            _cmbGppGraphTo.Items.AddRange(new object[] { "gpp_mars.mixoftix.net", "gpp_venus.mixoftix.net", "gpp_pluto.mixoftix.net" });
-            _cmbGppGraphTo.SelectedIndex = 0;
+            grpParams.Controls.Add(new Label { Text = "Graph To:", Location = new Point(15, 30), AutoSize = true });
+            _cmbGppGraphTo = new() { Location = new Point(135, 27), Width = 310, DropDownStyle = ComboBoxStyle.DropDown };
 
             grpParams.Controls.Add(new Label { Text = "To Wallet:", Location = new Point(15, 70), AutoSize = true });
             _txtGppWalletTo = new() { PlaceholderText = "boxB... (Mainnet) or tboxB... (Testnet)", Location = new Point(135, 67), Width = 590 };
@@ -663,11 +676,12 @@ namespace decent_tallysafe_csharp
             _btnGppSign = new() { Text = "Sign & Build GPP Broadcast Parcel", Location = new Point(15, 148), Size = new Size(260, 32), Enabled = false };
             _btnGppBroadcast = new() { Text = "Broadcast GPP Order", Location = new Point(285, 148), Size = new Size(210, 32), Enabled = false };
 
-            grpParams.Controls.AddRange(new Control[] { _cmbGppGraphFrom, _cmbGppGraphTo, _txtGppWalletTo, _txtGppAmount, _txtGppOrderId, _btnGppSign, _btnGppBroadcast });
+            grpParams.Controls.AddRange(new Control[] { _cmbGppGraphTo, _txtGppWalletTo, _txtGppAmount, _txtGppOrderId, _btnGppSign, _btnGppBroadcast });
             UpdateGppPreset();
 
             tab.Controls.AddRange(new Control[] { grpNet, grpWallet, grpParams });
         }
+
         private void BuildSolTab(TabPage tab)
         {
             GroupBox grpNet = new() { Text = "1. Solana Asset & Cluster Selection", Location = new Point(12, 10), Size = new Size(845, 65) };
@@ -965,12 +979,12 @@ namespace decent_tallysafe_csharp
                 if (_cmbUtxoNetwork.SelectedIndex == 1) NotifyTestnetSwitch("UTXO", _cmbUtxoCoin.Text);
             };
 
-            void ResetGppState()
+            void ResetGppState(bool clearAddress = true)
             {
                 UpdateGppPreset();
-                _txtGppMyAddr.Clear();
+                if (clearAddress)
+                    _txtGppMyAddr.Clear();
                 _lblGppMyBal.Text = "Balance: -";
-                _txtGppWalletTo.Clear();
                 _lastGppOrderCsv = null;
                 _btnGppBroadcast.Enabled = false;
 
@@ -980,10 +994,15 @@ namespace decent_tallysafe_csharp
 
                 InvalidateGppTx();
             }
-            _cmbGppCoin.SelectedIndexChanged += (_, _) => { ResetGppState(); };
+            _cmbGppCoin.SelectedIndexChanged += (_, _) =>
+            {
+                ResetGppState(clearAddress: false);
+                AppendLog($"[GPP] Switched token to {_cmbGppCoin.Text.ToUpperInvariant()} (unified boxB address preserved).");
+            };
             _cmbGppNetwork.SelectedIndexChanged += (_, _) =>
             {
-                ResetGppState();
+                _txtGppWalletTo.Clear();
+                ResetGppState(clearAddress: true);
                 AppendLog($"[GPP] Switched to {_cmbGppCoin.Text.ToUpperInvariant()} {_cmbGppNetwork.Text}.");
                 if (_cmbGppNetwork.SelectedIndex == 1) NotifyTestnetSwitch("GPP", _cmbGppCoin.Text);
             };
@@ -1143,16 +1162,17 @@ namespace decent_tallysafe_csharp
             SetupEnvironmentComboBox(_cmbSolNetwork);
             SetupEnvironmentComboBox(_cmbZklNetwork);
         }
+
         private string GetActiveTabCoinTag()
         {
             return _tabs?.SelectedIndex switch
             {
-                0 => _cmbEvmCoin.Text.Trim().ToLowerInvariant(),
-                1 => _cmbUtxoCoin.Text.Trim().ToLowerInvariant(),
-                2 => _cmbGppCoin.Text.Trim().ToLowerInvariant(),
-                3 => _cmbSolCoin.Text.Trim().ToLowerInvariant(),
-                4 => _cmbZklCoin.Text.Trim().ToLowerInvariant(),
-                _ => "sol"
+                0 => _cmbUtxoCoin.Text.Trim().ToLowerInvariant(),
+                1 => _cmbEvmCoin.Text.Trim().ToLowerInvariant(),
+                2 => _cmbSolCoin.Text.Trim().ToLowerInvariant(),
+                3 => _cmbZklCoin.Text.Trim().ToLowerInvariant(),
+                4 => _cmbGppCoin.Text.Trim().ToLowerInvariant(),
+                _ => "btc"
             };
         }
 
@@ -1163,7 +1183,7 @@ namespace decent_tallysafe_csharp
             _btnRefreshRate.Enabled = false;
             try
             {
-                if (_tabs.SelectedIndex == 3 && !string.Equals(coinTag, "sol", StringComparison.OrdinalIgnoreCase))
+                if (_tabs.SelectedIndex == 2 && !string.Equals(coinTag, "sol", StringComparison.OrdinalIgnoreCase))
                 {
                     var solQuote = await TallySafeBroadcaster.FetchCoinExchangeQuoteAsync("sol", source, AppendLog);
                     _cachedQuotes["sol"] = solQuote;
@@ -1369,38 +1389,54 @@ namespace decent_tallysafe_csharp
             string coin = _cmbUtxoCoin.Text;
             _txtUtxoTo.Clear();
         }
+        private string GetSelectedGppGraphDomain(ComboBox cmb)
+        {
+            if (cmb.SelectedItem is GppGraphInfo info)
+                return info.Domain;
+            string raw = cmb.Text.Trim();
+            int dashIdx = raw.IndexOf('—');
+            if (dashIdx >= 0)
+                raw = raw[(dashIdx + 1)..].Trim();
+            int bracketIdx = raw.IndexOf('[');
+            if (bracketIdx >= 0)
+                raw = raw[..bracketIdx].Trim();
+            return raw;
+        }
+
         private void UpdateGppPreset()
         {
             bool isTest = _cmbGppNetwork.SelectedIndex == 1;
+            string coinTag = _cmbGppCoin.Text.Trim();
 
             _cmbGppGraphFrom.Items.Clear();
             _cmbGppGraphTo.Items.Clear();
 
-            if (isTest)
+            List<GppGraphInfo> graphs = TallySafeBroadcaster.GetAvailableGppGraphs(isTest, coinTag);
+            foreach (var g in graphs)
             {
-                _cmbGppGraphFrom.Items.Add("gpp_test.mixoftix.net");
-                _cmbGppGraphTo.Items.Add("gpp_test.mixoftix.net");
+                _cmbGppGraphFrom.Items.Add(g);
+                _cmbGppGraphTo.Items.Add(g);
+            }
+
+            if (_cmbGppGraphFrom.Items.Count > 0)
+            {
+                _cmbGppGraphFrom.SelectedIndex = 0;
+                _cmbGppGraphTo.SelectedIndex = 0;
             }
             else
             {
-                object[] mainnetGraphs = { "gpp_mars.mixoftix.net", "gpp_venus.mixoftix.net", "gpp_pluto.mixoftix.net" };
-                _cmbGppGraphFrom.Items.AddRange(mainnetGraphs);
-                _cmbGppGraphTo.Items.AddRange(mainnetGraphs);
+                _cmbGppGraphFrom.SelectedIndex = -1;
+                _cmbGppGraphTo.SelectedIndex = -1;
+                _cmbGppGraphFrom.Text = string.Empty;
+                _cmbGppGraphTo.Text = string.Empty;
             }
-
-            _cmbGppGraphFrom.SelectedIndex = 0;
-            _cmbGppGraphTo.SelectedIndex = 0;
 
             string addr = _txtGppWalletTo.Text.Trim();
-            if (!TxBuilderGpp.ValidateWalletAddress(addr, isTest))
+            if (!string.IsNullOrEmpty(addr) && !TxBuilderGpp.ValidateWalletAddress(addr, isTest))
             {
-                if (isTest && TxBuilderGpp.ValidateWalletAddress(addr, isTestnet: false))
-                    _txtGppWalletTo.Text = "t" + addr;
-                else if (!isTest && TxBuilderGpp.ValidateWalletAddress(addr, isTestnet: true))
-                    _txtGppWalletTo.Text = addr[1..];
-                else
-                    _txtGppWalletTo.Clear();
+                _txtGppWalletTo.Clear();
             }
+
         }
         private async Task<string> FetchPubKeyAsync(string curveTag)
         {
@@ -1463,8 +1499,8 @@ namespace decent_tallysafe_csharp
             try
             {
                 bool isTest = _cmbGppNetwork.SelectedIndex == 1;
-                string coin = _cmbGppCoin.Text.Trim().ToLowerInvariant();
-                string path = $"secp256r1|{coin}|base58|{(isTest ? "testnet" : "mainnet")}|{CurrentAccountIndex}";
+                string path = $"secp256r1|gpp|base58|{(isTest ? "testnet" : "mainnet")}|{CurrentAccountIndex}";
+
                 string pubHex = await FetchPubKeyAsync(path);
                 var (addr, pubB58) = TxBuilderGpp.DeriveTallyBoxIdentity(TallySafeCrypto.HexToBytes(pubHex), isTest);
                 _txtGppMyAddr.Text = addr;
@@ -1574,9 +1610,11 @@ namespace decent_tallysafe_csharp
             _btnGppFetchInfo.Enabled = false;
             try
             {
-                string bal = await TallySafeBroadcaster.FetchGppBalanceAsync(_cmbGppGraphFrom.Text, addr, coinUpper);
+                string graphFrom = GetSelectedGppGraphDomain(_cmbGppGraphFrom);
+                string proto = (_cmbGppGraphFrom.SelectedItem as GppGraphInfo)?.Protocol ?? "https";
+                string bal = await TallySafeBroadcaster.FetchGppBalanceAsync(graphFrom, addr, coinUpper, proto);
                 _lblGppMyBal.Text = $"{bal} {coinUpper}";
-                AppendLog($"[{coinUpper} {netLabel} INFO] {addr} on {_cmbGppGraphFrom.Text} -> Balance: {bal} {coinUpper}");
+                AppendLog($"[{coinUpper} {netLabel} INFO] {addr} on {graphFrom} -> Balance: {bal} {coinUpper}");
             }
             catch (Exception ex) { AppendLog($"[{coinUpper} {netLabel} ERR] {ex.Message}"); }
             finally { _btnGppFetchInfo.Enabled = true; }
@@ -1784,14 +1822,16 @@ namespace decent_tallysafe_csharp
                     CoinTag = _cmbGppCoin.Text,
                     IsTestnet = isTest,
                     AccountIndex = CurrentAccountIndex,
-                    GraphFrom = _cmbGppGraphFrom.Text.Trim(),
-                    GraphTo = _cmbGppGraphTo.Text.Trim(),
+
+                    GraphFrom = GetSelectedGppGraphDomain(_cmbGppGraphFrom),
+                    GraphTo = GetSelectedGppGraphDomain(_cmbGppGraphTo),
+
                     WalletTo = _txtGppWalletTo.Text.Trim(),
                     Amount = decimal.Parse(_txtGppAmount.Text, CultureInfo.InvariantCulture),
                     OrderId = _txtGppOrderId.Text.Trim()
                 };
 
-                string pubHex = await FetchPubKeyAsync(req.GetCurvePath());
+                string pubHex = await FetchPubKeyAsync(req.GetBaseCurvePath());
                 string waitResp = await _client.SendAndWaitAsync(req.ToWireFrame());
                 AppendLog($"[GPP] Device state: {waitResp} -> Approve on TallySafe OLED [ACP]...");
 
@@ -2018,7 +2058,10 @@ namespace decent_tallysafe_csharp
             _btnGppBroadcast.Enabled = false;
             try
             {
-                BroadcastResult b = await TallySafeBroadcaster.BroadcastGppAsync(_lastGppOrderCsv);
+                bool isTest = _cmbGppNetwork.SelectedIndex == 1;
+                var selGraph = _cmbGppGraphFrom.SelectedItem as GppGraphInfo;
+                string proto = selGraph?.Protocol ?? "https";
+                BroadcastResult b = await TallySafeBroadcaster.BroadcastGppAsync(_lastGppOrderCsv, isTest, proto, selGraph?.OdsHost);
                 AppendLog($"[GPP BROADCAST] Endpoint: {b.EndpointUsed}");
                 AppendLog(b.Success ? $"[GPP BROADCAST OK] {b.TxIdOrResponse}" : $"[GPP BROADCAST FAIL] {b.TxIdOrResponse}");
             }

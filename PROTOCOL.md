@@ -25,7 +25,7 @@ All key derivation and signing commands use a strict 5-segment (or 6-segment for
 | Segment | Allowed Values | Notes |
 | :--- | :--- | :--- |
 | **`<curve>`** | `secp256k1`, `secp256r1`, `ed25519`, `nnmod251` | Cryptographic curve or modular neural engine. |
-| **`<domain>`** | `eth`, `bnb`, `etc`, `btc`, `ltc`, `tlc`, `2zr`, `sol`, `azm`, `general` | Coin family or raw message signing (`general`). |
+| **`<domain>`** | `eth`, `bnb`, `etc`, `btc`, `ltc`, `gpp`, `sol`, `azm`, `general` | Coin family or raw message signing (`general`). |
 | **`<edition>`** | `base58`, `segwit`, `zklock168` | `segwit` for `btc`/`ltc`; `zklock168` strictly for `nnmod251`; `base58` for all others. |
 | **`<network>`** | `mainnet`, `testnet` | Enforced against transaction chain IDs, address prefixes, and Solana network flags. |
 | **`<account>`** | `0` .. `999999` | Canonical decimal account index (no leading zeros except `"0"`). |
@@ -81,7 +81,7 @@ Every `sign~` command immediately replies `sign~<path>~waiting#`, renders a unif
 | :--- | :--- | :--- |
 | **EVM (`ETH`, `BNB`, `ETC`)** | `sign~secp256k1\|<coin>\|base58\|<net>\|<acct>~<payload>#` | `<chainId_hex>\|<nonce_hex>\|<to_hex40>\|<val_hex>\|<maxFee_hex>\|<maxPrio_hex>\|<gas_hex>` -> Base64 `64B` RFC 6979 `(r\|\|s)` |
 | **UTXO (`BTC`, `LTC`)** | `sign~secp256k1\|<coin>\|segwit\|<net>\|<acct>~<payload>#` | `<txid:vout:amtSat,...>\|<to_bech32>:<outSat>\|<feeSat>` (`1..3` inputs) -> Comma-separated Base64 `64B` RFC 6979 `(r\|\|s)` per input |
-| **GPP (`TLC`, `2ZR`)** | `sign~secp256r1\|<coin>\|base58\|<net>\|<acct>~<payload>#` | `<gFrom>\|<gTo>\|<to_b58>\|<amt>\|<orderId>\|<unix>` -> Base64 `64B` RFC 6979 `(r\|\|s)` |
+| **GPP (`GPP`, `2ZR`, `IRR`)** | `sign~secp256r1\|<coin>\|base58\|<net>\|<acct>[\|<token>]~<payload>#` | `<gFrom>\|<gTo>\|<to_b58>\|<amt>\|<orderId>\|<unix>` -> Base64 `64B` RFC 6979 `(r\|\|s)` |
 | **Solana & SPL (`SOL`, `USDC`, `EURC`, `USDT`)** | `sign~ed25519\|sol\|base58\|<net>\|<acct>[\|<token>]~<payload>#` | `<m\|t>\|<to_hex64>\|<rawAmt>\|<feeLamports>\|<blockhash_hex64>` -> Base64 `64B` RFC 8032 Ed25519 signature |
 | **AZM ZK-Lock (`nnmod251`)** | `sign~nnmod251\|azm\|zklock168\|<net>\|<acct>~<payload>#` | `<to_addr>\|<amount>\|<session_idx>` -> Base64 `32B` blinded `the_sign` |
 | **General Raw Message** | `sign~<curve>\|general\|<edition>\|<net>\|<acct>~<raw_text>#` | Any UTF-8/ASCII text -> Base64 `64B` (`secp256k1`/`secp256r1`/`ed25519`) or `32B` (`nnmod251` `zklock168`, `session_idx = 0`) |
@@ -121,8 +121,8 @@ TX >> pubkey~secp256k1|btc|segwit|mainnet|0#
 RX << pubkey~secp256k1|btc|segwit|mainnet|0~0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798#
 
 # GPP (TallyCoin Mainnet, Account #0)
-TX >> pubkey~secp256r1|tlc|base58|mainnet|0#
-RX << pubkey~secp256r1|tlc|base58|mainnet|0~034f8b2c19e03a7d65128490ab3c5e71f28904d6b1a3c7e59201486b3d5f7a9c0e#
+TX >> pubkey~secp256r1|gpp|base58|mainnet|0#
+RX << pubkey~secp256r1|gpp|base58|mainnet|0~034f8b2c19e03a7d65128490ab3c5e71f28904d6b1a3c7e59201486b3d5f7a9c0e#
 
 # Solana & SPL Token (Devnet, Account #0)
 TX >> pubkey~ed25519|sol|base58|testnet|0#
