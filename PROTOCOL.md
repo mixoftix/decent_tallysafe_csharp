@@ -170,19 +170,18 @@ RX << sign~nnmod251|azm|zklock168|testnet|0~waiting#
 RX << sign~nnmod251|azm|zklock168|testnet|0~Gkhf+oy2cgY2qqtou3lP2tdfIpwbR4TWbMGSBd0CZ2k=#
 ```
 
-### 5.4 Stateless Signature Verification (`verify~`)
+### 5.4 Hardware OLED Signature Verification (`verify~`)
+
 ```text
-# Valid Signature Check (Works Locked or Unlocked)
-TX >> verify~secp256k1~03d7faf384dd9b0a5a097b8094d371ff1fab8e8286c9c010015f2ecf7cb439dda8|iupbt0Gnl1oTOD31zTMKYFlbUNucjxldHl1qAxqooOqha/NB8NkrhZB2RAkqDZzfzsRNqwfPixDj28SgBhX5lA==|Hello TallySafe!#
-RX << verify~secp256k1~valid#
-
-# Tampered Message Check ('!' -> '?')
-TX >> verify~secp256k1~03d7faf384dd9b0a5a097b8094d371ff1fab8e8286c9c010015f2ecf7cb439dda8|iupbt0Gnl1oTOD31zTMKYFlbUNucjxldHl1qAxqooOqha/NB8NkrhZB2RAkqDZzfzsRNqwfPixDj28SgBhX5lA==|Hello TallySafe?#
-RX << verify~secp256k1~invalid#
-
-TX >> verify~ed25519~669c0c00d8eb9068a99908f643b0b38ffc59d69a5433f911b3d9e848e7dbcc71|<sig_b64>|Hello TallySafe!|2026-12-26 15:31:50 UTC#
+# Valid Attestation Check (Unlocked FIRM Session -> OLED 'Sign Check' -> [OK])
+TX >> verify~ed25519~669c0c00d8eb9068a99908f643b0b38ffc59d69a5433f911b3d9e848e7dbcc71|2foSyzCANMUPtZ9XULqbCqpYneKGkZNrbpJ+rQ5gBS+VfgT6RM9BTxRnnmK+RkY2g/jVHQrNb+mVEu/MZ2kkDw==|Hello TallySafe!|2026-12-26 15:31:50 UTC#
 RX << verify~ed25519~waiting#
 RX << verify~ed25519~valid#
+
+# Tampered Message or Timestamp Check ('!' -> '?')
+TX >> verify~ed25519~669c0c00d8eb9068a99908f643b0b38ffc59d69a5433f911b3d9e848e7dbcc71|2foSyzCANMUPtZ9XULqbCqpYneKGkZNrbpJ+rQ5gBS+VfgT6RM9BTxRnnmK+RkY2g/jVHQrNb+mVEu/MZ2kkDw==|Hello TallySafe?|2026-12-26 15:31:50 UTC#
+RX << verify~ed25519~waiting#
+RX << verify~ed25519~invalid#
 ```
 
 ### 5.5 BIOS Firmware Upgrade Flow
