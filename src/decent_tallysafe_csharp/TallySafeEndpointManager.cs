@@ -101,6 +101,12 @@ namespace decent_tallysafe_csharp
                     new XAttribute("manifest_url", "wallet.mixoftix.net"),
                     new XAttribute("protocol", "http"),
                     new XElement("graph", new XAttribute("domain", "gpp_mars.mixoftix.net"), new XAttribute("ods_host", "gpp_mars_ws.mixoftix.net"), new XAttribute("zone", "Mars"), new XAttribute("tokens", "GPP"))
+                ),
+                new XElement("general",
+                    new XAttribute("updated_utc", stamp),
+                    new XAttribute("manifest_url", "wallet.mixoftix.net"),
+                    new XAttribute("protocol", "https"),
+                    new XElement("endpoint", new XAttribute("fetch_url", ""), new XAttribute("broadcast_url", ""))
                 )
             );
             XElement testnetEl = new("testnet",
@@ -136,6 +142,12 @@ namespace decent_tallysafe_csharp
                     new XAttribute("manifest_url", "wallet.mixoftix.net"),
                     new XAttribute("protocol", "http"),
                     new XElement("graph", new XAttribute("domain", "gpp_test.mixoftix.net"), new XAttribute("ods_host", "gpp_test_ws.mixoftix.net"), new XAttribute("zone", "Testnet"), new XAttribute("tokens", "GPP,IRR,2ZR"))
+                ),
+                new XElement("general",
+                    new XAttribute("updated_utc", stamp),
+                    new XAttribute("manifest_url", "wallet.mixoftix.net"),
+                    new XAttribute("protocol", "https"),
+                    new XElement("endpoint", new XAttribute("fetch_url", ""), new XAttribute("broadcast_url", ""))
                 )
             );
 
@@ -261,5 +273,27 @@ namespace decent_tallysafe_csharp
 
             return results;
         }
+
+        public (string FetchUrl, string BroadcastUrl) GetGeneralEndpoints(bool isTestnet)
+        {
+            XDocument doc = ReadDocument();
+            XElement? genEl = doc.Root?
+                .Element("network_endpoints")?
+                .Element(NetTag(isTestnet))?
+                .Element("general");
+
+            if (genEl == null)
+                return ("", "");
+
+            string proto = (string?)genEl.Attribute("protocol") ?? "https";
+            XElement? ep = genEl.Element("endpoint");
+            if (ep == null)
+                return ("", "");
+
+            string fetchRaw = (string?)ep.Attribute("fetch_url") ?? "";
+            string bcastRaw = (string?)ep.Attribute("broadcast_url") ?? "";
+            return (ResolveEndpointUrl(proto, fetchRaw), ResolveEndpointUrl(proto, bcastRaw));
+        }
+
     }
 }

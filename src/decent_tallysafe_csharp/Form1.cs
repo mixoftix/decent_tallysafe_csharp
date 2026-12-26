@@ -109,6 +109,34 @@ namespace decent_tallysafe_csharp
         private Label _lblZklDualSummary = null!;
         private Button _btnZklSign = null!;
 
+        // Tab 6: Free Sign Controls (Offline XML Attestation)
+        private ComboBox _cmbGenCurve = null!;
+        private ComboBox _cmbGenNetwork = null!;
+        private Button _btnGenReadPub = null!;
+        private Button _btnGenFetchInfo = null!;
+        private TextBox _txtGenPubKey = null!;
+        private Label _lblGenInfo = null!;
+        private TextBox _txtGenInput = null!;
+        private TextBox _txtGenTimestamp = null!;
+        private Button _btnGenStampNow = null!;
+        private TextBox _txtGenSha256 = null!;
+        private CheckBox _chkGenSha256Only = null!;
+        private Button _btnGenSign = null!;
+        private Button _btnGenExportXml = null!;
+        private SignedResultGeneral? _lastGenSigned;
+
+        // Tab 7: Free Verify Controls (Offline XML Import + OLED Check)
+        private ComboBox _cmbVerCurve = null!;
+        private ComboBox _cmbVerNetwork = null!;
+        private Button _btnVerImportXml = null!;
+        private TextBox _txtVerPubKey = null!;
+        private TextBox _txtVerTimestamp = null!;
+        private TextBox _txtVerInput = null!;
+        private TextBox _txtVerSha256 = null!;
+        private TextBox _txtVerSigB64 = null!;
+        private CheckBox _chkVerSha256Only = null!;
+        private Button _btnVerExecute = null!;
+
 
         // Live dual-unit preview labels & pre-broadcast verification state
         private Label _lblEvmDualSummary = null!;
@@ -258,19 +286,24 @@ namespace decent_tallysafe_csharp
                 Size = new Size(996, 462)
             };
 
-            TabPage tabUtxo = new("Family 1: UTXO (BTC / LTC)");
-            TabPage tabEvm = new("Family 2: EVM (ETH / BNB / ETC)");
-            TabPage tabSol = new("Family 3: SOL (SOL / USDC / USDT)");
+            TabPage tabUtxo = new("Family 1: UTXO (BTC)");
+            TabPage tabEvm = new("Family 2: EVM (ETH)");
+            TabPage tabSol = new("Family 3: SOL (SOL");
             TabPage tabZkl = new("Family 4: ZKL (AZM)");
-            TabPage tabGpp = new("Family 5: GPP (GPP / 2ZR / IRR)");
+            TabPage tabGpp = new("Family 5: GPP (GPP)");
+            TabPage tabSign = new("Free Sign");
+            TabPage tabVerify = new("Free Verify");
 
             BuildUtxoTab(tabUtxo);
             BuildEvmTab(tabEvm);
             BuildSolTab(tabSol);
             BuildZklTab(tabZkl);
             BuildGppTab(tabGpp);
+            BuildSignTab(tabSign);
+            BuildVerifyTab(tabVerify);
 
-            _tabs.TabPages.AddRange(new[] { tabUtxo, tabEvm, tabSol, tabZkl, tabGpp });
+            _tabs.TabPages.AddRange(new[] { tabUtxo, tabEvm, tabSol, tabZkl, tabGpp, tabSign, tabVerify });
+
             Controls.Add(_tabs);
 
             // 3. Bottom Reconstruction & Serial Console GroupBox (996px wide)
@@ -634,7 +667,6 @@ namespace decent_tallysafe_csharp
             });
             tab.Controls.AddRange(new Control[] { grpNet, grpWallet, grpParams });
         }
-
         private void BuildGppTab(TabPage tab)
         {
             GroupBox grpNet = new() { Text = "1. GPP Coin & Environment", Location = new Point(12, 10), Size = new Size(845, 65) };
@@ -681,7 +713,6 @@ namespace decent_tallysafe_csharp
 
             tab.Controls.AddRange(new Control[] { grpNet, grpWallet, grpParams });
         }
-
         private void BuildSolTab(TabPage tab)
         {
             GroupBox grpNet = new() { Text = "1. Solana Asset & Cluster Selection", Location = new Point(12, 10), Size = new Size(845, 65) };
@@ -802,11 +833,208 @@ namespace decent_tallysafe_csharp
                 _txtZklTo, _txtZklAmount, _lblZklDualSummary, _btnZklSign
             });
 
+
             tab.Controls.AddRange(new Control[] { grpNet, grpWallet, grpParams });
+        }
+
+        private void BuildSignTab(TabPage tab)
+        {
+            GroupBox grpNet = new() { Text = "1. Curve & Environment Selection", Location = new Point(12, 10), Size = new Size(960, 65) };
+
+            grpNet.Controls.Add(new Label { Text = "Curve:", Location = new Point(15, 28), AutoSize = true });
+            _cmbGenCurve = new() { Location = new Point(65, 24), Width = 120, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbGenCurve.Items.AddRange(new object[] { "secp256k1", "secp256r1", "ed25519" });
+            _cmbGenCurve.SelectedIndex = 0;
+
+            grpNet.Controls.Add(new Label { Text = "Environment:", Location = new Point(205, 28), AutoSize = true });
+            _cmbGenNetwork = new() { Location = new Point(295, 24), Width = 140, DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat };
+            _cmbGenNetwork.Items.AddRange(new object[] { "Mainnet", "Testnet" });
+            _cmbGenNetwork.SelectedIndex = 0;
+
+            grpNet.Controls.Add(new Label
+            {
+                Text = "Offline attestation signing on TallySafe OLED [ACP] with portable XML export.",
+                Location = new Point(455, 28),
+                AutoSize = true,
+                ForeColor = Color.DimGray
+            });
+            grpNet.Controls.AddRange(new Control[] { _cmbGenCurve, _cmbGenNetwork });
+
+            GroupBox grpWallet = CreateMyWalletGroupBox(
+                out _btnGenReadPub,
+                out _btnGenFetchInfo,
+                out _txtGenPubKey,
+                out _lblGenInfo,
+                addrLabel: "Public Key:",
+                readBtnText: "Read Public Key");
+            _btnGenFetchInfo.Visible = false;
+            _lblGenInfo.Location = new Point(185, 64);
+            _lblGenInfo.Text = "Read your device public key for the selected curve & account.";
+
+            GroupBox grpParams = new() { Text = "3. Input Text, Timestamp & SHA-256 Digest", Location = new Point(12, 188), Size = new Size(960, 248) };
+
+            grpParams.Controls.Add(new Label { Text = "Input Text:", Location = new Point(15, 26), AutoSize = true });
+            _txtGenInput = new()
+            {
+                Text = "Hello TallySafe!",
+                Location = new Point(105, 22),
+                Size = new Size(835, 58),
+                Multiline = true,
+                ScrollBars = ScrollBars.Vertical,
+                Font = new Font("Consolas", 9.5f)
+            };
+
+            grpParams.Controls.Add(new Label { Text = "Timestamp:", Location = new Point(15, 92), AutoSize = true });
+            _txtGenTimestamp = new()
+            {
+                Text = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss 'UTC'"),
+                Location = new Point(105, 88),
+                Width = 230,
+                Font = new Font("Consolas", 9.5f)
+            };
+            _btnGenStampNow = new() { Text = "Now (UTC)", Location = new Point(345, 87), Size = new Size(95, 26) };
+
+            _chkGenSha256Only = new()
+            {
+                Text = "Send SHA-256 digest only to TallySafe (instead of full raw text)",
+                Location = new Point(465, 91),
+                AutoSize = true,
+                Checked = false
+            };
+
+            grpParams.Controls.Add(new Label { Text = "SHA-256:", Location = new Point(15, 126), AutoSize = true });
+            _txtGenSha256 = new()
+            {
+                Location = new Point(105, 122),
+                Width = 835,
+                ReadOnly = true,
+                BackColor = Color.WhiteSmoke,
+                Font = new Font("Consolas", 9.5f)
+            };
+
+            _btnGenSign = new() { Text = "Sign General Payload on TallySafe", Location = new Point(15, 168), Size = new Size(260, 34), Enabled = false };
+            _btnGenExportXml = new() { Text = "Export Signed XML...", Location = new Point(285, 168), Size = new Size(210, 34), Enabled = false };
+
+            grpParams.Controls.AddRange(new Control[]
+            {
+                _txtGenInput, _txtGenTimestamp, _btnGenStampNow,
+                _chkGenSha256Only, _txtGenSha256,
+                _btnGenSign, _btnGenExportXml
+            });
+
+            tab.Controls.AddRange(new Control[] { grpNet, grpWallet, grpParams });
+        }
+
+        private void BuildVerifyTab(TabPage tab)
+        {
+            GroupBox grpNet = new() { Text = "1. Verification Curve, Environment & XML Import", Location = new Point(12, 10), Size = new Size(960, 65) };
+
+            _btnVerImportXml = new() { Text = "Import Signed XML...", Location = new Point(15, 23), Size = new Size(175, 28) };
+
+            grpNet.Controls.Add(new Label { Text = "Curve:", Location = new Point(210, 28), AutoSize = true });
+            _cmbVerCurve = new() { Location = new Point(260, 24), Width = 120, DropDownStyle = ComboBoxStyle.DropDownList, Enabled = false };
+            _cmbVerCurve.Items.AddRange(new object[] { "secp256k1", "secp256r1", "ed25519" });
+            _cmbVerCurve.SelectedIndex = 0;
+
+            grpNet.Controls.Add(new Label { Text = "Environment:", Location = new Point(400, 28), AutoSize = true });
+            _cmbVerNetwork = new() { Location = new Point(490, 24), Width = 130, DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Enabled = false };
+            _cmbVerNetwork.Items.AddRange(new object[] { "Mainnet", "Testnet" });
+            _cmbVerNetwork.SelectedIndex = 0;
+
+            grpNet.Controls.Add(new Label
+            {
+                Text = "Import an attestation XML to inspect and verify on Host + TallySafe OLED.",
+                Location = new Point(632, 28),
+                AutoSize = true,
+                ForeColor = Color.DimGray
+            });
+            grpNet.Controls.AddRange(new Control[] { _btnVerImportXml, _cmbVerCurve, _cmbVerNetwork });
+
+            GroupBox grpSigner = new()
+            {
+                Text = "2. Imported Signer Public Key & Timestamp",
+                Location = new Point(12, 82),
+                Size = new Size(960, 96)
+            };
+
+            grpSigner.Controls.Add(new Label { Text = "Public Key:", Location = new Point(15, 27), AutoSize = true });
+            _txtVerPubKey = new()
+            {
+                Location = new Point(105, 23),
+                Width = 835,
+                ReadOnly = true,
+                BackColor = Color.WhiteSmoke,
+                Font = new Font("Consolas", 9.5f)
+            };
+
+            grpSigner.Controls.Add(new Label { Text = "Timestamp:", Location = new Point(15, 60), AutoSize = true });
+            _txtVerTimestamp = new()
+            {
+                Location = new Point(105, 56),
+                Width = 260,
+                ReadOnly = true,
+                BackColor = Color.WhiteSmoke,
+                Font = new Font("Consolas", 9.5f)
+            };
+
+            _chkVerSha256Only = new()
+            {
+                Text = "Signed as SHA-256 digest only",
+                Location = new Point(390, 59),
+                AutoSize = true,
+                Enabled = false,
+                Checked = false
+            };
+
+            grpSigner.Controls.AddRange(new Control[] { _txtVerPubKey, _txtVerTimestamp, _chkVerSha256Only });
+
+            GroupBox grpParams = new() { Text = "3. Imported Message, SHA-256 Digest & Base64 Signature", Location = new Point(12, 186), Size = new Size(960, 265) };
+
+            grpParams.Controls.Add(new Label { Text = "Input Text:", Location = new Point(15, 26), AutoSize = true });
+            _txtVerInput = new()
+            {
+                Location = new Point(105, 22),
+                Size = new Size(835, 58),
+                Multiline = true,
+                ScrollBars = ScrollBars.Vertical,
+                ReadOnly = true,
+                BackColor = Color.WhiteSmoke,
+                Font = new Font("Consolas", 9.5f)
+            };
+
+            grpParams.Controls.Add(new Label { Text = "SHA-256:", Location = new Point(15, 90), AutoSize = true });
+            _txtVerSha256 = new()
+            {
+                Location = new Point(105, 86),
+                Width = 835,
+                ReadOnly = true,
+                BackColor = Color.WhiteSmoke,
+                Font = new Font("Consolas", 9.5f)
+            };
+
+            grpParams.Controls.Add(new Label { Text = "Sig (B64):", Location = new Point(15, 124), AutoSize = true });
+            _txtVerSigB64 = new()
+            {
+                Location = new Point(105, 120),
+                Width = 835,
+                ReadOnly = true,
+                BackColor = Color.WhiteSmoke,
+                Font = new Font("Consolas", 9.5f)
+            };
+
+            _btnVerExecute = new() { Text = "Verify Signature (Host + TallySafe OLED)", Location = new Point(15, 174), Size = new Size(300, 34), Enabled = true };
+
+            grpParams.Controls.AddRange(new Control[]
+            {
+                _txtVerInput, _txtVerSha256, _txtVerSigB64, _btnVerExecute
+            });
+
+            tab.Controls.AddRange(new Control[] { grpNet, grpSigner, grpParams });
         }
 
 
         private uint CurrentAccountIndex => (uint)_numAccount.Value;
+
         private void WireEvents()
         {
             _client.RawLog += msg => BeginInvoke(() => AppendLog(msg));
@@ -841,6 +1069,7 @@ namespace decent_tallysafe_csharp
                 ResetGppState();
                 ResetSolState();
                 ResetZklState();
+                ResetGeneralState();
 
                 AppendLog($"[ACCOUNT] Switched active wallet index to Account #{CurrentAccountIndex}.");
             };
@@ -1054,6 +1283,65 @@ namespace decent_tallysafe_csharp
 
             _numZklSession.ValueChanged += (_, _) => { ResetZklState(); AppendLog($"[ZKL] Switched to {_cmbZklCoin.Text.ToUpperInvariant()} {_cmbZklNetwork.Text} (Session #{(uint)_numZklSession.Value})."); };
 
+            void InvalidateGeneralTx()
+            {
+                _lastGenSigned = null;
+                UpdateBroadcastButtonVisual(_btnGenExportXml, false, _cmbGenNetwork.SelectedIndex == 1);
+            }
+
+            void ResetGeneralState()
+            {
+                _txtGenPubKey.Clear();
+                bool genTest = _cmbGenNetwork.SelectedIndex == 1;
+                ApplyEnvironmentTint(_cmbGenNetwork, genTest);
+                ApplyEnvironmentTint(_txtGenPubKey, genTest);
+                InvalidateGeneralTx();
+                UpdateGeneralPreview();
+            }
+
+            _cmbGenCurve.SelectedIndexChanged += (_, _) =>
+            {
+                ResetGeneralState();
+                AppendLog($"[FREE SIGN] Switched curve to {_cmbGenCurve.Text}.");
+            };
+            _cmbGenNetwork.SelectedIndexChanged += (_, _) =>
+            {
+                ResetGeneralState();
+                AppendLog($"[FREE SIGN] Switched to {_cmbGenCurve.Text} {_cmbGenNetwork.Text}.");
+                if (_cmbGenNetwork.SelectedIndex == 1) NotifyTestnetSwitch("Free Sign", _cmbGenCurve.Text);
+            };
+            _btnGenStampNow.Click += (_, _) =>
+            {
+                _txtGenTimestamp.Text = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss 'UTC'");
+                InvalidateGeneralTx();
+                UpdateGeneralPreview();
+            };
+            _txtGenInput.TextChanged += (_, _) => { InvalidateGeneralTx(); UpdateGeneralPreview(); };
+            _txtGenTimestamp.TextChanged += (_, _) => { InvalidateGeneralTx(); UpdateGeneralPreview(); };
+
+            _chkGenSha256Only.CheckedChanged += (_, _) =>
+            {
+                InvalidateGeneralTx();
+                UpdateGeneralPreview();
+                if (_chkGenSha256Only.Checked)
+                {
+                    MessageBox.Show(
+                        "In SHA-256 mode, TallySafe OLED will display only a 64-hex hash instead of human-readable text.\n\n" +
+                        "Recommended: Keep unchecked for short readable messages; use SHA-256 only for large or multiline files.",
+                        "Blind SHA-256 Signing Mode",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                }
+            };
+
+            _btnGenReadPub.Click += async (_, _) => await ReadMyGeneralPubKeyAsync();
+            _btnGenSign.Click += async (_, _) => await RunGeneralSignFlowAsync();
+            _btnGenExportXml.Click += (_, _) => ExportLastGeneralXml();
+
+            _btnVerImportXml.Click += (_, _) => ImportGeneralVerifyXml();
+            _btnVerExecute.Click += async (_, _) => await RunGeneralVerifyFlowAsync();
+
+
             void InvalidateEvmTx()
             {
                 _lastEvmRawTxHex = null;
@@ -1156,11 +1444,20 @@ namespace decent_tallysafe_csharp
             ApplyEnvironmentTint(_cmbZklNetwork, _cmbZklNetwork.SelectedIndex == 1);
             ApplyEnvironmentTint(_txtZklMyLock, _cmbZklNetwork.SelectedIndex == 1);
 
+            ApplyEnvironmentTint(_cmbGenNetwork, _cmbGenNetwork.SelectedIndex == 1);
+            ApplyEnvironmentTint(_txtGenPubKey, _cmbGenNetwork.SelectedIndex == 1);
+            UpdateGeneralPreview();
+
+            ApplyEnvironmentTint(_cmbVerNetwork, _cmbVerNetwork.SelectedIndex == 1);
+            ApplyEnvironmentTint(_txtVerPubKey, _cmbVerNetwork.SelectedIndex == 1);
+
             SetupEnvironmentComboBox(_cmbEvmNetwork);
             SetupEnvironmentComboBox(_cmbUtxoNetwork);
             SetupEnvironmentComboBox(_cmbGppNetwork);
             SetupEnvironmentComboBox(_cmbSolNetwork);
             SetupEnvironmentComboBox(_cmbZklNetwork);
+            SetupEnvironmentComboBox(_cmbGenNetwork);
+            SetupEnvironmentComboBox(_cmbVerNetwork);
         }
 
         private string GetActiveTabCoinTag()
@@ -2191,6 +2488,207 @@ namespace decent_tallysafe_csharp
             finally { _btnZklSign.Enabled = _client.IsOpen; }
         }
 
+        // =====================================================================
+        // FREE SIGN (OFFLINE TIMESTAMPED ATTESTATION & XML EXPORT)
+        // =====================================================================
+        private TxRequestGeneral BuildCurrentGeneralRequest()
+        {
+            return new TxRequestGeneral
+            {
+                Curve = _cmbGenCurve.Text,
+                IsTestnet = _cmbGenNetwork.SelectedIndex == 1,
+                AccountIndex = CurrentAccountIndex,
+                RawText = _txtGenInput.Text,
+                TimestampUtc = _txtGenTimestamp.Text.Trim(),
+                SendSha256Only = _chkGenSha256Only.Checked
+            };
+        }
+
+        private void UpdateGeneralPreview()
+        {
+            if (_txtGenSha256 == null) return;
+            var req = BuildCurrentGeneralRequest();
+            _txtGenSha256.Text = req.ComputeSha256Hex();
+        }
+
+        private async Task<string> ReadMyGeneralPubKeyAsync()
+        {
+            try
+            {
+                var req = BuildCurrentGeneralRequest();
+                string path = req.GetCurvePath();
+                string pubHex = await FetchPubKeyAsync(path);
+                _txtGenPubKey.Text = pubHex;
+                AppendLog($"[FREE SIGN PUBKEY #{CurrentAccountIndex}] ({path}) -> {pubHex}");
+                return pubHex;
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"[FREE SIGN PUBKEY ERR] {ex.Message}");
+                return "";
+            }
+        }
+
+        private void PopulateVerifyTabFromResult(SignedResultGeneral res)
+        {
+            if (_cmbVerCurve.Items.Contains(res.Curve))
+                _cmbVerCurve.SelectedItem = res.Curve;
+            _cmbVerNetwork.SelectedIndex = res.IsTestnet ? 1 : 0;
+
+            ApplyEnvironmentTint(_cmbVerNetwork, res.IsTestnet);
+            ApplyEnvironmentTint(_txtVerPubKey, res.IsTestnet);
+
+            _txtVerPubKey.Text = res.PublicKeyHex;
+            _txtVerTimestamp.Text = res.TimestampUtc;
+            _txtVerInput.Text = res.MessageText;
+            _txtVerSha256.Text = res.Sha256Hex;
+            _txtVerSigB64.Text = res.SignatureBase64;
+            _chkVerSha256Only.Checked = res.SignedSha256Only;
+        }
+
+        private async Task RunGeneralSignFlowAsync()
+        {
+            _btnGenSign.Enabled = false;
+            try
+            {
+                if (string.IsNullOrWhiteSpace(_txtGenTimestamp.Text))
+                    _txtGenTimestamp.Text = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss 'UTC'");
+
+                var req = BuildCurrentGeneralRequest();
+                string pubHex = string.IsNullOrWhiteSpace(_txtGenPubKey.Text)
+                    ? await ReadMyGeneralPubKeyAsync()
+                    : _txtGenPubKey.Text.Trim();
+                if (string.IsNullOrEmpty(pubHex)) return;
+
+                string waitResp = await _client.SendAndWaitAsync(req.ToWireFrame());
+                AppendLog($"[FREE SIGN] Device state: {waitResp} -> Inspect TallySafe OLED & press [ACP]...");
+
+                string sigFrame = await _client.WaitForUserApprovalAsync();
+                var (_, _, sigB64) = TallySafeSerialClient.ParseFrame(sigFrame);
+                if (sigB64.Equals("rejected", StringComparison.OrdinalIgnoreCase) || sigB64.StartsWith("err", StringComparison.OrdinalIgnoreCase))
+                {
+                    AppendLog($"[FREE SIGN] Device returned: {sigB64}");
+                    return;
+                }
+
+                SignedResultGeneral res = TxBuilderGeneral.VerifyAndAssemble(req, pubHex, sigB64);
+                _lastGenSigned = res;
+                UpdateBroadcastButtonVisual(_btnGenExportXml, true, req.IsTestnet);
+
+                AppendLog("============== FREE SIGN VERIFIED OK ==============");
+                AppendLog($"Path       : {res.CurvePath}");
+                AppendLog($"Public Key : {res.PublicKeyHex}");
+                AppendLog($"Timestamp  : {res.TimestampUtc}");
+                AppendLog($"SHA-256    : {res.Sha256Hex}");
+                AppendLog($"Signed Mode: {(res.SignedSha256Only ? "SHA-256 Digest Only" : "Full Stamped Text")}");
+                AppendLog($"Sig (B64)  : {res.SignatureBase64}");
+                AppendLog("===================================================");
+            }
+            catch (Exception ex) { AppendLog($"[FREE SIGN ERR] {ex.Message}"); }
+            finally { _btnGenSign.Enabled = _client.IsOpen; }
+        }
+
+        private void ExportLastGeneralXml()
+        {
+            if (_lastGenSigned == null) return;
+            using SaveFileDialog sfd = new()
+            {
+                Title = "Export TallySafe Signed Attestation XML",
+                Filter = "TallySafe Attestation XML (*.xml)|*.xml|All Files (*.*)|*.*",
+                FileName = $"tallysafe_sign_{_lastGenSigned.Curve}_{DateTime.UtcNow:yyyyMMdd_HHmmss}.xml"
+            };
+            if (sfd.ShowDialog() != DialogResult.OK) return;
+
+            try
+            {
+                TxBuilderGeneral.SaveAttestationXml(sfd.FileName, _lastGenSigned);
+                AppendLog($"[FREE SIGN EXPORT] Saved attestation XML -> {sfd.FileName}");
+            }
+            catch (Exception ex) { AppendLog($"[FREE SIGN EXPORT ERR] {ex.Message}"); }
+        }
+
+        // =====================================================================
+        // FREE VERIFY (OFFLINE XML IMPORT + HOST & HARDWARE OLED VERDICT)
+        // =====================================================================
+        private void ImportGeneralVerifyXml()
+        {
+            using OpenFileDialog ofd = new()
+            {
+                Title = "Import TallySafe Signed Attestation XML",
+                Filter = "TallySafe Attestation XML (*.xml)|*.xml|All Files (*.*)|*.*"
+            };
+            if (ofd.ShowDialog() != DialogResult.OK) return;
+
+            try
+            {
+                SignedResultGeneral loaded = TxBuilderGeneral.LoadAttestationXml(ofd.FileName);
+                PopulateVerifyTabFromResult(loaded);
+                AppendLog($"[FREE VERIFY IMPORT] Loaded attestation XML <- {ofd.FileName}");
+            }
+            catch (Exception ex) { AppendLog($"[FREE VERIFY IMPORT ERR] {ex.Message}"); }
+        }
+
+        private async Task RunGeneralVerifyFlowAsync()
+        {
+            _btnVerExecute.Enabled = false;
+            try
+            {
+                string curve = _cmbVerCurve.Text.Trim().ToLowerInvariant();
+                string pubHex = _txtVerPubKey.Text.Trim();
+                string sigB64 = _txtVerSigB64.Text.Trim();
+                string stamp = _txtVerTimestamp.Text.Trim();
+
+                if (string.IsNullOrEmpty(pubHex) || string.IsNullOrEmpty(sigB64))
+                {
+                    AppendLog("[FREE VERIFY ERR] Import a signed XML file first.");
+                    return;
+                }
+
+                bool hostValid = TxBuilderGeneral.VerifyDetached(
+                    curve, pubHex, sigB64, _txtVerInput.Text, stamp, _chkVerSha256Only.Checked,
+                    out string shaHex, out string wirePayload);
+
+                AppendLog("============== FREE VERIFY RESULT ===============");
+                AppendLog($"Curve      : {curve}");
+                AppendLog($"Public Key : {pubHex}");
+                AppendLog($"Timestamp  : {(string.IsNullOrEmpty(stamp) ? "(none)" : stamp)}");
+                AppendLog($"SHA-256    : {shaHex}");
+                AppendLog($"Mode       : {(_chkVerSha256Only.Checked ? "SHA-256 Digest Only" : "Full Stamped Text")}");
+                AppendLog($"Host Check : {(hostValid ? "VALID OK" : "INVALID SIGNATURE")}");
+
+                if (_client.IsOpen)
+                {
+                    if (wirePayload.Contains('#') || wirePayload.Contains('\r') || wirePayload.Contains('\n'))
+                    {
+                        AppendLog("Device OLED: Skipped (payload contains '#' or newline; sign as SHA-256 digest for hardware verify~).");
+                    }
+                    else
+                    {
+                        string waitResp = await _client.SendAndWaitAsync($"verify~{curve}~{pubHex}|{sigB64}|{wirePayload}#");
+                        var (_, _, waitPayload) = TallySafeSerialClient.ParseFrame(waitResp);
+                        if (waitPayload.Equals("waiting", StringComparison.OrdinalIgnoreCase))
+                        {
+                            AppendLog($"[FREE VERIFY] Device state: {waitResp} -> Inspect 'Sign Check' on TallySafe OLED & press [OK]...");
+                            string finalFrame = await _client.WaitForUserApprovalAsync();
+                            AppendLog($"Device OLED: {finalFrame}");
+                        }
+                        else
+                        {
+                            AppendLog($"Device OLED: {waitResp}");
+                        }
+                    }
+                }
+                else
+                {
+                    AppendLog("Device OLED: Offline (connect & unlock TallySafe for hardware 'Sign Check' OLED verification).");
+                }
+                AppendLog("=================================================");
+            }
+            catch (Exception ex) { AppendLog($"[FREE VERIFY ERR] {ex.Message}"); }
+            finally { _btnVerExecute.Enabled = true; }
+        }
+
+
         private void RefreshComPorts()
         {
             _cmbPorts.Items.Clear();
@@ -2245,6 +2743,9 @@ namespace decent_tallysafe_csharp
 
             _btnZklReadLock.Enabled = connected;
             _btnZklSign.Enabled = connected;
+
+            _btnGenReadPub.Enabled = connected;
+            _btnGenSign.Enabled = connected;
 
         }
 
