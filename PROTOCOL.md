@@ -16,20 +16,18 @@ TallySafe communicates over three identical ASCII command transports:
 
 ## 2. Canonical Domain Path Format (`<path>`)
 
-All key derivation and signing commands use a strict 5-segment (or 6-segment for SPL tokens) pipe-delimited domain path:
+Key derivation and signing frames use a 5-part or 6-part pipe-delimited path:
 
 ```text
 <curve>|<domain>|<edition>|<network>|<account>[|<token>]
 ```
 
-| Segment | Allowed Values | Notes |
-| :--- | :--- | :--- |
-| **`<curve>`** | `secp256k1`, `secp256r1`, `ed25519`, `nnmod251` | Cryptographic curve or modular neural engine. |
-| **`<domain>`** | `eth`, `bnb`, `etc`, `btc`, `ltc`, `gpp`, `sol`, `azm`, `general` | Coin family or raw message signing (`general`). |
-| **`<edition>`** | `base58`, `segwit`, `zklock168` | `segwit` for `btc`/`ltc`; `zklock168` strictly for `nnmod251`; `base58` for all others. |
-| **`<network>`** | `mainnet`, `testnet` | Enforced against transaction chain IDs, address prefixes, and Solana network flags. |
-| **`<account>`** | `0` .. `999999` | Canonical decimal account index (no leading zeros except `"0"`). |
-| **`<token>`** | `usdc`, `eurc`, `usdt` *(optional)* | 6th segment supported on `ed25519\|sol\|base58\|<net>\|<acct>\|<token>`. |
+* **`<curve>`:** `secp256k1`, `secp256r1`, `ed25519`, or `nnmod251`.
+* **`<domain>`:** `eth`, `bnb`, `etc`, `btc`, `ltc`, `gpp`, `sol`, `azm`, or `general`.
+* **`<edition>`:** `segwit` for `btc`/`ltc`, `zklock168` for `nnmod251`, and `base58` for all others.
+* **`<network>`:** `mainnet` or `testnet` (checked against chain IDs and network flags).
+* **`<account>`:** Decimal index `0` to `999999` with no leading zeros except `"0"`.
+* **`<token>` *(optional 6th part)*:** `usdc`, `eurc`, or `usdt` on `ed25519|sol|base58|<net>|<acct>|<token>`, or `irr` / `2zr` on `secp256r1|gpp|base58|<net>|<acct>|<token>`.
 
 ---
 
@@ -65,11 +63,16 @@ All key derivation and signing commands use a strict 5-segment (or 6-segment for
 | **`pubkey`** | `pubkey~<path>#` | **No** (`pubkey~err~locked#`) | Derives compressed ECC (`66` hex) or Ed25519 (`64` hex) public key. Rejects `nnmod251` with `pubkey~err~curve#`. Reply: `pubkey~<path>~<pub_hex>#`. |
 | **`publock`** | `publock~nnmod251\|<azm\|general>\|zklock168\|<net>\|<acct>~<session_idx>#` | **No** (`publock~err~locked#`) | Derives deterministic 32-byte (`64` hex) `zklock168` session lock `A_n` (`session_idx` = `0..999999`). Reply: `publock~<path>~<session_idx>\|<64_hex_lock>#`. |
 
-### 4.3 Stateless Signature Verification (No Button Approval Required)
+### 4.3 Hardware OLED Signature Verification (`verify~`)
 
-| Command | Wire Format | Works While Locked? | Description & Expected Reply |
-| :--- | :--- | :--- | :--- |
-| **`verify`** | `verify~<secp256k1\|secp256r1\|ed25519>~<pub_hex>\|<sig_b64>\|<raw_msg>#` | **Yes** | Stateless public-key signature check (`SHA256(raw_msg)` for ECDSA; raw bytes for Ed25519). Reply: `verify~<curve>~valid#` or `verify~<curve>~invalid#`. |
+Unlike pre-login status queries, `verify~` requires an unlocked `FIRM` session (`verify~err~locked#` at the PIN gate, or `verify~err~busy#` when another screen is active).
+
+* **Wire Format:** `verify~<secp256k1|secp256r1|ed25519>~<pub_hex>|<sig_b64>|<raw_msg>#`
+* **Digest Rule:** Checks the 64-byte signature against `SHA256(raw_msg)` across all three supported curves (`secp256k1`, `secp256r1`, and `ed25519`).
+* **OLED `Sign Check` Flow:**
+  1. Immediately returns `verify~<curve>~waiting#`.
+  2. Shows the 5-row **`Sign Check`** verdict on the OLED (`Curve`, `Pub`, `Stamp`, `Msg`, and `Verdict: Verified` or `Verdict: Failed`) along with `[OK]` and `[EXP]` buttons.
+  3. Sends `verify~<curve>~valid#` or `verify~<curve>~invalid#` once the user acknowledges the screen with `[OK]`.
 
 ### 4.4 Transaction & Message Signing (Requires Physical `[ACP]` Approval on OLED)
 
@@ -176,6 +179,10 @@ RX << verify~secp256k1~valid#
 # Tampered Message Check ('!' -> '?')
 TX >> verify~secp256k1~03d7faf384dd9b0a5a097b8094d371ff1fab8e8286c9c010015f2ecf7cb439dda8|iupbt0Gnl1oTOD31zTMKYFlbUNucjxldHl1qAxqooOqha/NB8NkrhZB2RAkqDZzfzsRNqwfPixDj28SgBhX5lA==|Hello TallySafe?#
 RX << verify~secp256k1~invalid#
+
+TX >> verify~ed25519~669c0c00d8eb9068a99908f643b0b38ffc59d69a5433f911b3d9e848e7dbcc71|<sig_b64>|Hello TallySafe!|2026-12-26 15:31:50 UTC#
+RX << verify~ed25519~waiting#
+RX << verify~ed25519~valid#
 ```
 
 ### 5.5 BIOS Firmware Upgrade Flow
